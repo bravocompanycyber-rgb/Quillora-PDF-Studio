@@ -1,6 +1,6 @@
 # Native tools, source development and optional services
 
-The portable Windows release bundles Tesseract OCR, Ghostscript, LibreOffice, Java and veraPDF in its application folder. End users do not need to install these tools separately. This guide applies mainly to source-code development and to optional services or user-provided credentials.
+The portable Windows release bundles Tesseract OCR, Ghostscript and its default ICC profile, LibreOffice, Java and veraPDF in its application folder. End users do not need to install these tools separately. This guide applies mainly to source-code development and to optional services or user-provided credentials.
 
 | Tool or service | Needed for | Installation / setup |
 |---|---|---|
