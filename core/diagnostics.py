@@ -152,5 +152,5 @@ def repair_local_environment():
         "bundled_tools": tool_setup,
         "diagnostics": diagnostics,
         "storage": "No persistent document-history database is used.",
-        "message": "Quillora-owned folders, temporary files, tool paths and private local storage were checked. Only Quillora's own temporary files were cleaned; user documents were not touched.",
+        "message": "Quillora-owned folders, temporary files, tool paths and private local storage were checked. Existing user files were preserved. Only Quillora's own temporary files were cleaned; user documents were not touched.",
     }
