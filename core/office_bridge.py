@@ -91,12 +91,18 @@ def pdf_to_docx(source, output):
     }
 
 
-def office_to_pdf(source, output, timeout=180):
-    """Convert a supported Office file to PDF with an isolated LibreOffice profile."""
+def office_to_pdf(source, output, timeout=180, pdfua=False):
+    """Convert Office documents to PDF; optionally request tagged PDF/UA from Writer.
+
+    PDF/UA export is supported only for Writer-compatible input. Source document
+    styles, headings, language and image alternatives must be authored correctly.
+    """
     source = validate_input_file(source, suffixes=OFFICE_INPUTS)
     destination = validate_destination(source, output)
     if destination.suffix.lower() != ".pdf":
         raise ValueError("The output filename must end in .pdf.")
+    if pdfua and source.suffix.lower() not in {".docx", ".doc", ".odt", ".rtf"}:
+        raise ValueError("Tagged PDF/UA export currently supports Word/Writer documents only.")
     executable = libreoffice_status()
     if not executable:
         raise FileNotFoundError(
@@ -105,9 +111,16 @@ def office_to_pdf(source, output, timeout=180):
     with tempfile.TemporaryDirectory(prefix="quillora-office-") as work:
         workdir = Path(work)
         profile = (workdir / "profile").as_uri()
+        export_filter = "pdf"
+        if pdfua:
+            options = (
+                '{"UseTaggedPDF":{"type":"boolean","value":"true"},'
+                '"PDFUACompliance":{"type":"boolean","value":"true"}}'
+            )
+            export_filter = f"pdf:writer_pdf_Export:{options}"
         command = [
             executable, "--headless", "--nologo", "--nodefault", "--nolockcheck",
-            f"-env:UserInstallation={profile}", "--convert-to", "pdf",
+            f"-env:UserInstallation={profile}", "--convert-to", export_filter,
             "--outdir", str(workdir), str(source),
         ]
         try:
@@ -129,4 +142,15 @@ def office_to_pdf(source, output, timeout=180):
             shutil.copyfile(generated, temporary)
     with fitz.open(destination) as final_pdf:
         page_count = len(final_pdf)
-    return {"output": str(destination), "pages": page_count}
+    result = {"output": str(destination), "pages": page_count, "pdfua_requested": bool(pdfua)}
+    if pdfua:
+        from core.smart_tools import SmartPDF
+        try:
+            result["veraPDF"] = SmartPDF.validate_conformance(destination, "ua1")
+        except FileNotFoundError:
+            result["validation_note"] = "Tagged PDF/UA export was requested; install veraPDF to validate conformance."
+    return result
+
+def office_to_pdfua(source, output, timeout=180):
+    """Create a tagged PDF/UA candidate from a semantically structured Writer file."""
+    return office_to_pdf(source, output, timeout=timeout, pdfua=True)
