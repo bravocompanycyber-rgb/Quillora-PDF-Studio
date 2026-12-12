@@ -60,7 +60,7 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - Drag-and-drop PDF opening, page thumbnails, page reordering and recent files
 - In-app Help & FAQ and Font Awesome vector icons
 
-See docs/FEATURE_MATRIX.md for implemented/planned feature boundaries and docs/FAQ.md for troubleshooting.
+See docs/FEATURE_MATRIX.md for feature coverage, docs/FAQ.md for troubleshooting, and docs/OPTIONAL_TOOLS.md for external dependencies and WebDAV setup.
 
 ## Data and privacy
 
