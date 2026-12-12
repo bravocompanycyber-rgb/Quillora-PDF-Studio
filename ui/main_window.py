@@ -29,6 +29,7 @@ from core.standards import convert_to_pdfa, accessibility_preflight, remediate_p
 from core.layout_editor import replace_text_with_style, replace_embedded_image
 from core.annotations import add_highlight, add_note
 from core.office_bridge import pdf_to_docx, office_to_pdf, libreoffice_status
+from core.cloud_workspace import configure_workspace, WebDAVWorkspace, workspace_status
 from core.form_builder import create_advanced_form, fill_advanced_form, validate_advanced_form
 from core.workers import TaskRunner
 
@@ -377,6 +378,10 @@ class MainWindow(QMainWindow):
         l.addWidget(ActionCard("fa6s.universal-access", "PDF/UA accessibility preflight", "Find common accessibility issues and remediation actions.", self.pdfua_preflight))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Fix PDF accessibility metadata", "Set document title and catalog language in a separate copy.", self.remediate_pdfua_metadata_ui))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
+        l.addWidget(ActionCard("fa6s.cloud", "Configure shared workspace", "Connect to a private HTTPS WebDAV server; credentials use the OS keyring.", self.configure_cloud_workspace))
+        l.addWidget(ActionCard("fa6s.cloud-arrow-up", "Share document", "Upload a document with ETag conflict protection.", self.upload_cloud_document))
+        l.addWidget(ActionCard("fa6s.cloud-arrow-down", "Download shared document", "Download a shared document to a safe local copy.", self.download_cloud_document))
+        l.addWidget(ActionCard("fa6s.comments", "Add reviewer comment", "Store a shared review comment alongside a cloud document.", self.add_cloud_review_comment))
         note = QLabel("Keep passwords and private certificates secure. Signature integrity and certificate trust are reported separately. PDF/UA requires semantic tagging, reading-order checks and human review; an automated preflight is not a compliance certificate.")
         note.setObjectName("Muted")
         note.setWordWrap(True)
@@ -1228,6 +1233,88 @@ class MainWindow(QMainWindow):
             lines = [f"{key}: {value}" for key, value in metadata.items() if value]
             QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
         self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
+
+    def configure_cloud_workspace(self):
+        url, ok = QInputDialog.getText(self, "WebDAV workspace", "HTTPS WebDAV server URL:")
+        if not ok or not url.strip():
+            return
+        username, ok = QInputDialog.getText(self, "WebDAV workspace", "Username:")
+        if not ok or not username.strip():
+            return
+        password, ok = QInputDialog.getText(
+            self, "WebDAV workspace", "Password (stored in Windows Credential Manager):",
+            QLineEdit.Password
+        )
+        if not ok or not password:
+            return
+        folder, ok = QInputDialog.getText(self, "WebDAV workspace", "Remote folder:", text="/Quillora")
+        if not ok:
+            return
+        try:
+            configure_workspace(url, username, password, folder or "/Quillora")
+        except Exception as exc:
+            QMessageBox.warning(self, "Workspace setup failed", str(exc))
+            return
+        self.run_job(lambda: WebDAVWorkspace().connect(),
+                     lambda result: self.done("Shared workspace connected", result),
+                     "Connecting to shared workspace")
+
+    def upload_cloud_document(self):
+        source, _ = QFileDialog.getOpenFileName(self, "Select document to share", "", "Documents (*.*)")
+        if not source:
+            return
+        def show_files(result):
+            files = result
+            labels = ["Create new shared file"] + [f["name"] for f in files]
+            choice, ok = QInputDialog.getItem(self, "Share document", "Remote file:", labels, 0, False)
+            if not ok:
+                return
+            if choice == labels[0]:
+                remote_name, etag = Path(source).name, None
+            else:
+                selected = files[labels.index(choice) - 1]
+                remote_name, etag = selected["name"], selected.get("etag")
+                if not etag:
+                    QMessageBox.warning(self, "Cannot safely replace", "The server did not provide an ETag. Download and review the remote file first.")
+                    return
+            self.run_job(lambda: WebDAVWorkspace().upload(source, remote_name, etag),
+                         lambda result: self.done("Document shared", result),
+                         "Uploading shared document")
+        self.run_job(lambda: WebDAVWorkspace().list_documents(), show_files,
+                     "Loading shared documents")
+
+    def download_cloud_document(self):
+        def show_files(files):
+            if not files:
+                QMessageBox.information(self, "Shared workspace", "No documents were found in the remote folder.")
+                return
+            labels = [item["name"] for item in files]
+            name, ok = QInputDialog.getItem(self, "Download shared document", "Remote file:", labels, 0, False)
+            if not ok:
+                return
+            output, _ = QFileDialog.getSaveFileName(
+                self, "Save local copy", str(Path.home() / "Downloads" / name), "All files (*.*)"
+            )
+            if output:
+                self.run_job(lambda: WebDAVWorkspace().download(name, output),
+                             lambda result: self.done("Shared document downloaded", result),
+                             "Downloading shared document")
+        self.run_job(lambda: WebDAVWorkspace().list_documents(), show_files,
+                     "Loading shared documents")
+
+    def add_cloud_review_comment(self):
+        name, ok = QInputDialog.getText(self, "Reviewer comment", "Shared document filename:")
+        if not ok or not name.strip():
+            return
+        author, ok = QInputDialog.getText(self, "Reviewer comment", "Your display name:")
+        if not ok or not author.strip():
+            return
+        comment, ok = QInputDialog.getMultiLineText(self, "Reviewer comment", "Comment (max 5,000 characters):")
+        if not ok or not comment.strip():
+            return
+        self.run_job(lambda: WebDAVWorkspace().add_review_comment(name, comment, author),
+                     lambda result: self.done("Review comment shared", result),
+                     "Saving review comment")
 
     def export_pdf_to_docx(self):
         source = self.choose_pdf("Select PDF to export to Word")
