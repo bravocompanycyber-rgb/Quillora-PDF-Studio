@@ -56,8 +56,8 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - AES-256 password-protected PDF output
 - Local Tesseract image OCR and searchable-PDF creation
 - Background task execution for document rendering and processing
-- Safe output replacement, input validation and rotating logs
-- Drag-and-drop PDF opening, page thumbnails, page reordering and recent files
+- Safe output replacement, input validation and non-persistent diagnostics
+- Drag-and-drop PDF opening, page thumbnails and page reordering (recent-document history is disabled for privacy)
 - In-app Help & FAQ and Font Awesome vector icons
 
 See docs/FEATURE_MATRIX.md for feature coverage, docs/FAQ.md for troubleshooting, and docs/OPTIONAL_TOOLS.md for external dependencies and WebDAV setup.
