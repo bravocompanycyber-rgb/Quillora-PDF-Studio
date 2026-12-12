@@ -1,4 +1,10 @@
-"""SQLite persistence with short-lived connections and WAL concurrency."""
+"""Privacy-first local settings storage.
+
+Quillora deliberately does not persist document names, paths, operation history,
+or document-derived metadata. Older versions created history tables; startup
+removes those tables and vacuums the database to purge their stored records.
+Only non-document application preferences may be stored in the settings table.
+"""
 from contextlib import contextmanager
 import sqlite3
 
@@ -12,6 +18,7 @@ def get_connection():
     try:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 20000")
+        connection.execute("PRAGMA secure_delete = ON")
         connection.execute("PRAGMA journal_mode = WAL")
         yield connection
         connection.commit()
@@ -23,64 +30,40 @@ def get_connection():
 
 
 def initialize_database():
+    """Keep only the preferences table and purge legacy document history."""
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
     with get_connection() as connection:
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS documents (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                filename TEXT NOT NULL,
-                filepath TEXT NOT NULL,
-                action TEXT NOT NULL DEFAULT 'opened',
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+        connection.execute("PRAGMA secure_delete = ON")
+        connection.execute("DROP TABLE IF EXISTS documents")
+        connection.execute("DROP TABLE IF EXISTS processing_history")
         connection.execute("""
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT
             )
         """)
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS processing_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                operation TEXT NOT NULL,
-                source TEXT,
-                destination TEXT,
-                status TEXT DEFAULT 'completed',
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_created ON documents(id DESC)")
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_history_created ON processing_history(id DESC)")
+    # VACUUM reclaims deleted pages; checkpoint removes the old WAL contents.
+    with sqlite3.connect(str(DATABASE_PATH), timeout=20) as connection:
+        connection.execute("PRAGMA secure_delete = ON")
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        connection.execute("VACUUM")
 
 
 def record_document(filename, filepath, action="opened"):
-    with get_connection() as connection:
-        connection.execute(
-            "INSERT INTO documents(filename, filepath, action) VALUES (?, ?, ?)",
-            (str(filename), str(filepath), str(action))
-        )
+    """Compatibility no-op: document names and paths are never persisted."""
+    return None
 
 
 def get_recent_documents(limit=20):
-    limit = max(1, min(int(limit), 500))
-    with get_connection() as connection:
-        return connection.execute(
-            "SELECT * FROM documents ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+    """Compatibility API: recent-document history is intentionally disabled."""
+    return []
 
 
 def record_operation(operation, source=None, destination=None, status="completed"):
-    with get_connection() as connection:
-        connection.execute(
-            """INSERT INTO processing_history
-               (operation, source, destination, status) VALUES (?, ?, ?, ?)""",
-            (str(operation), str(source or ""), str(destination or ""), str(status))
-        )
+    """Compatibility no-op: processing history is never persisted."""
+    return None
 
 
 def get_recent_operations(limit=50):
-    limit = max(1, min(int(limit), 1000))
-    with get_connection() as connection:
-        return connection.execute(
-            "SELECT * FROM processing_history ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+    """Compatibility API: processing history is intentionally disabled."""
+    return []
