@@ -13,7 +13,7 @@ The portable Windows package is built with the Python runtime and native utiliti
 - Windows 10 or Windows 11, 64-bit
 - Python 3.11 or 3.12, 64-bit, with the Python Launcher
 - Internet connection for first-time package installation
-- LibreOffice (optional) for Office conversion and tagged PDF/UA export
+- Bundled LibreOffice in the portable release for Office conversion and tagged PDF/UA candidate export
 - An HTTPS WebDAV server/account (optional) for remote sharing and review comments
 - Tesseract OCR for OCR features (optional native dependency, installed separately)
 
@@ -84,4 +84,4 @@ No application can honestly be guaranteed crash-proof. Quillora uses background 
 
 ## Feature roadmap
 
-Quillora now includes certificate signing and signature inspection, JSON-driven advanced form authoring with safe declarative rules, style-aware text replacement and embedded image-resource replacement, and PDF/A conversion for conformance level B. These are not a claim of pixel-perfect editing or automatic PDF/UA compliance: font embedding/kerning may change, shared image resources are replaced together, PDF/UA semantic tagging and reading order require human remediation, and every PDF/A output must be validated with veraPDF. Ghostscript, an ICC profile and veraPDF are separate optional installations. PDF-to-DOCX is a reconstruction, not a fidelity-guaranteed round trip. Office-to-PDF requires LibreOffice. WebDAV sharing requires a server/account; real-time simultaneous editing and a hosted identity service are not included. PDF/UA semantic tagging and reading order still require authoring decisions and human review. See the feature matrix.
+Quillora includes certificate signing and signature inspection, JSON-driven advanced form authoring, improved searchable-text replacement, per-placement image replacement, two-engine best-effort PDF recovery and smart compression. These are not a claim of pixel-perfect editing or automatic PDF/UA compliance: complex font shaping, line flow and exact layout may change; image replacement modifies only the output copy; PDF/UA preflight now checks table structure, figure alternatives and form labels, but semantic tagging, header associations and reading order still need human review. PDF/A conversion remains limited to PDF/A-1b/2b/3b; veraPDF validation covers additional profiles but validation is not conversion. The portable release bundles Ghostscript, its ICC profile, veraPDF, Java, LibreOffice and Tesseract. PDF-to-DOCX is a reconstruction, not a fidelity-guaranteed round trip. WebDAV sharing requires a server/account and remains an explicit user action; real-time simultaneous editing is not included. See the feature matrix.
