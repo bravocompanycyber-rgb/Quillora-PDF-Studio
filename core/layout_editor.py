@@ -55,8 +55,10 @@ def replace_text_with_style(source, output, old_text, new_text):
             for rect in matches:
                 # Expand modestly into the available line area, then reduce font
                 # size until the replacement fits instead of silently clipping it.
-                width = min(page.rect.x1 - 12, max(rect.width * 1.5, rect.width + 24))
-                height = min(page.rect.y1 - 12, max(rect.height * 2.2, size * 2.2))
+                available_width = max(4, page.rect.x1 - 12 - rect.x0)
+                available_height = max(4, page.rect.y1 - 12 - rect.y0)
+                width = min(available_width, max(rect.width * 1.5, rect.width + 24))
+                height = min(available_height, max(rect.height * 2.2, size * 2.2))
                 expanded = fitz.Rect(rect.x0, rect.y0, rect.x0 + width, rect.y0 + height)
                 fitted = False
                 trial_size = size
