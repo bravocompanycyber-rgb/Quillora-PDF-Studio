@@ -18,10 +18,12 @@ This matrix distinguishes implemented features from partial workflows and planne
 | PDF text comparison | Implemented: page-by-page selectable-text diff; not pixel/layout comparison |
 | Basic searchable-text replacement | Implemented as redaction plus standard-font insertion; not typographic/in-place editing and may alter layout |
 | Basic AcroForm creation and filling | Implemented for text, checkbox and choice fields; existing fields can be inspected and filled by name; geometry currently entered in PDF points |
-| Direct rich text and image editing | Planned; current searchable-text replacement is not equivalent to full layout editing |
-| Advanced form design, validation rules and JavaScript | Planned |
-| Digital certificate signing and signature validation | Planned; not implemented by drawing a signature image |
-| PDF/A and PDF/UA conformance validation | Implemented through optional veraPDF CLI integration; conversion/remediation is not implemented and PDF/UA still needs human accessibility review |
+| Layout-aware text and image editing | Partial: approximate font/size/colour text replacement and embedded image-resource replacement preserve basic placement; not pixel-perfect, complex-font or per-instance editing |
+| Advanced form authoring and rules | Implemented: JSON-driven multi-field AcroForms, embedded declarative validation rules and safe numeric calculations; arbitrary PDF JavaScript is intentionally not executed |
+| Digital certificate signing and signature validation | Implemented with PKCS#12 certificates and pyHanko; cryptographic integrity is reported separately from trust against user-supplied CA roots; needs real certificate and Windows integration testing |
+| PDF/A conversion and validation | Partial: Ghostscript conversion to PDF/A-1b/2b/3b with an ICC output intent, followed by optional veraPDF validation; level A/U and level 4 conversion are not supported by this converter |
+| PDF/UA remediation | Partial: accessibility preflight flags title/language/outline/image-only pages and provides actions; semantic tagging, reading order, table semantics and meaningful alt text still require an accessible authoring workflow and human review |
+| PDF/A and PDF/UA conformance validation | Implemented through optional veraPDF CLI integration; a passing automated report is not a substitute for manual accessibility review |
 | Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
 | Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; skips soft-mask images and reports processed/skipped counts; review quality |
 | Batch jobs with per-file reports and cancellation | Partial; batch conversion and compression are available |
@@ -35,9 +37,14 @@ This matrix distinguishes implemented features from partial workflows and planne
 - Repair is best-effort. A file that cannot be opened or has missing objects may not be recoverable.
 - Smart structural compression is lossless. Separate image compression is lossy and may reduce image clarity; images with transparency masks are skipped. Some PDFs are already optimized and may not shrink.
 - Text comparison only sees selectable text. It does not compare visual appearance, scanned text, images, handwriting or layout.
-- Text replacement covers the old searchable text area and inserts standard-font text. Review the result for alignment, spacing and background artifacts.
+- Style-aware text replacement covers the old searchable text area and approximates the source style. Original embedded fonts, kerning, text shaping and line wrapping are not guaranteed; review every edited page.
+- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together; aspect ratio and crop may need review.
+- Advanced form rules are stored as JSON in a PDF attachment. Quillora deliberately does not execute arbitrary PDF JavaScript. Supported operations include required/format/length/range/choice checks and sum/subtract/multiply/divide calculations.
+- Certificate signatures are cryptographic signatures, not a drawn signature. A mathematically intact signature can still be untrusted; configure trusted CA roots separately. Any post-signing modification may invalidate the signature.
+- Ghostscript conversion only targets PDF/A conformance level B for versions 1–3. Run veraPDF against the output; metadata alone is not proof of conformance.
+- PDF/UA remediation cannot be reliably automated from visual appearance alone. Correct semantic structure, language, reading order, table headers, form labels and image alternatives require human review.
 - PDF/A and PDF/UA validation uses veraPDF when separately installed. Validation is not conversion; PDF/UA automated checks do not replace human accessibility review.
 
 ## Licensing and release readiness
 
-PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercial distribution must resolve that license or replace the dependency. Review `docs/THIRD_PARTY_NOTICES.md` before publishing binaries. Certificate signing and standards validation also require dedicated implementation and test coverage before they can be advertised as production-ready.
+PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercial distribution must resolve that license or replace the dependency. Review `docs/THIRD_PARTY_NOTICES.md` before publishing binaries. Certificate signing, Ghostscript conversion and veraPDF validation require Windows integration testing with real certificates, ICC profiles and representative PDFs before commercial release.
