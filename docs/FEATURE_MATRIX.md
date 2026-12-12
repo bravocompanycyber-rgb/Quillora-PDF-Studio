@@ -11,6 +11,12 @@ This matrix deliberately separates implemented local capabilities from planned w
 | Structural compression | Implemented; reduction is not guaranteed |
 | PDF to PNG and image to PDF | Implemented in 1.1 engine |
 | AES-256 password protection | Implemented in 1.1 engine |
+| Extract selected pages / insert another PDF | Implemented in advanced engine |
+| Crop page boxes | Implemented in advanced engine |
+| Watermarks and page numbering | Implemented in advanced engine and tools UI |
+| Read/write document metadata | Implemented in advanced engine; read UI available |
+| Add bookmarks / table of contents | Implemented in advanced engine |
+| Permanent redaction of searchable text | Implemented in advanced engine and tools UI; scanned-only text needs OCR/manual review |
 | Local Tesseract image OCR | Implemented; native Tesseract required |
 | Searchable PDF OCR | Implemented; OCR output should be reviewed |
 | Atomic output writes and input validation | Implemented in 1.1 engine |
@@ -19,7 +25,7 @@ This matrix deliberately separates implemented local capabilities from planned w
 | Direct text and image editing | Planned; not equivalent to full desktop publishing |
 | Crop, insert, replace and extract page ranges | Planned |
 | Annotation authoring and comment export | Partial / planned |
-| Watermarks, headers, footers and Bates numbering | Planned |
+| Headers, footers and Bates numbering | Planned |
 | Fillable form creation and advanced form scripting | Planned |
 | Digital certificate signatures and validation | Planned; requires cryptographic and trust-store validation |
 | True permanent redaction and document sanitization | Planned; must be independently tested |
@@ -36,4 +42,4 @@ The feature roadmap is benchmarked against publicly listed Acrobat, Foxit and PD
 
 ## Safety-critical document operations
 
-Redaction, signatures, sanitization, accessibility conformance and PDF/A conformance must not be advertised as production-ready until test suites verify their actual semantics. A black rectangle over text is not redaction. A drawn signature image is not a certificate-backed digital signature.
+Redaction, signatures, sanitization, accessibility conformance and PDF/A conformance must not be advertised as production-ready until test suites verify their actual semantics. A black rectangle over text is not redaction. The current phrase-redaction engine operates on searchable PDF text; image-only scans must be OCR-processed or manually reviewed and are not automatically redacted by phrase search. A drawn signature image is not a certificate-backed digital signature.
