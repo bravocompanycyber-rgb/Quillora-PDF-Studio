@@ -19,6 +19,7 @@ from core.advanced_pdf import AdvancedPDF
 from core.database import initialize_database, get_recent_documents, record_document, record_operation
 from core.ocr_engine import OCREngine
 from core.pdf_engine import PDFEngine
+from core.smart_tools import SmartPDF
 from core.workers import TaskRunner
 
 log = logging.getLogger("quillora.ui")
@@ -285,7 +286,13 @@ class MainWindow(QMainWindow):
             ("fa6s.user-secret", "Redact text", "Permanently remove matching searchable text.", self.redact_text),
             ("fa6s.file-export", "Extract page range", "Create a PDF from selected page numbers.", self.extract_pages),
             ("fa6s.file-import", "Insert another PDF", "Insert pages from another PDF.", self.insert_pages),
-            ("fa6s.circle-info", "View metadata", "Inspect the PDF document properties.", self.view_metadata)
+            ("fa6s.circle-info", "View metadata", "Inspect the PDF document properties.", self.view_metadata),
+            ("fa6s.stethoscope", "Document health check", "Detect common issues, scans, size and form fields.", self.inspect_document),
+            ("fa6s.screwdriver-wrench", "Repair PDF copy", "Rebuild and verify a separate copy; preserve the original.", self.repair_pdf),
+            ("fa6s.file-zipper", "Smart compression", "Choose a lossless optimization level and compare file sizes.", self.smart_compress),
+            ("fa6s.code-compare", "Compare documents", "Find page-by-page selectable-text changes.", self.compare_documents),
+            ("fa6s.pen-to-square", "Replace text", "Replace searchable text in a new copy; inspect layout afterwards.", self.replace_pdf_text),
+            ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field)
         ]
         for i, (ico, title, desc, fn) in enumerate(cards):
             grid.addWidget(ActionCard(ico, title, desc, fn), i // 3, i % 3)
@@ -657,6 +664,142 @@ class MainWindow(QMainWindow):
                 f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
                 "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
         self.run_job(work, report, "Batch compressing")
+
+    def inspect_document(self):
+        source = self.choose_pdf("Select PDF to inspect")
+        if not source:
+            return
+        def show(report):
+            lines = [
+                f"File: {report['file']}",
+                f"Size: {report['size_bytes']:,} bytes",
+                f"Pages: {report['pages']}",
+                f"Images: {report['image_count']}",
+                f"Selectable text: {report['text_characters']:,} characters",
+                f"Form fields: {report['form_fields']}",
+                f"Health: {report['health']}",
+            ]
+            if report["warnings"]:
+                lines.extend(["", "Findings:"] + [f"• {item}" for item in report["warnings"]])
+            QMessageBox.information(self, "Document health report", "\n".join(lines))
+        self.run_job(lambda: SmartPDF.inspect(source), show, "Inspecting document")
+
+    def repair_pdf(self):
+        source = self.choose_pdf("Select PDF to repair")
+        output = self.save_pdf("Save repaired copy") if source else ""
+        if source and output:
+            self.run_job(lambda: SmartPDF.repair(source, output),
+                         lambda result: self.done("Verified repair copy created", result),
+                         "Repairing and verifying PDF")
+
+    def smart_compress(self):
+        source = self.choose_pdf("Select PDF to compress")
+        if not source:
+            return
+        level, ok = QInputDialog.getItem(
+            self, "Smart compression", "Lossless optimization level:",
+            ["balanced", "maximum", "fast"], 0, False
+        )
+        if not ok:
+            return
+        output = self.save_pdf("Save compressed copy")
+        if not output:
+            return
+        def show(result):
+            message = (
+                f"Original: {result['before_bytes']:,} bytes\n"
+                f"Output: {result['after_bytes']:,} bytes\n"
+                f"Reduction: {result['reduction_percent']:.2f}%\n\n{result['message']}"
+            )
+            QMessageBox.information(self, "Compression report", message)
+            self.refresh_recent()
+        self.run_job(lambda: SmartPDF.compress(source, output, level), show,
+                     "Optimizing PDF structure")
+
+    def compare_documents(self):
+        first = self.choose_pdf("Select first PDF")
+        second = self.choose_pdf("Select second PDF") if first else ""
+        if not first or not second:
+            return
+        def show(result):
+            lines = [
+                f"First document: {result['first_pages']} pages",
+                f"Second document: {result['second_pages']} pages",
+                f"Pages with differences: {result['changed_pages']}", "",
+            ]
+            for item in result["changes"][:30]:
+                lines.append(f"--- Page {item['page']} ({item['status']}) ---")
+                lines.extend(item["diff"][:24])
+                lines.append("")
+            lines.extend(["", "Comparison scope: " + result["method"], result["limitation"]])
+            QMessageBox.information(self, "PDF comparison", "\n".join(lines)[:12000])
+        self.run_job(lambda: SmartPDF.compare(first, second), show,
+                     "Comparing document text")
+
+    def replace_pdf_text(self):
+        source = self.choose_pdf("Select PDF to edit")
+        if not source:
+            return
+        old, ok = QInputDialog.getText(self, "Replace searchable text", "Find exact phrase:")
+        if not ok or not old.strip():
+            return
+        new, ok = QInputDialog.getText(self, "Replace searchable text", "Replacement text:")
+        if not ok:
+            return
+        confirm = QMessageBox.warning(
+            self, "Review layout",
+            "This replaces searchable text using a white redaction area and a standard font. "
+            "It may change spacing and appearance. The source remains untouched; inspect the output.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel
+        )
+        if confirm != QMessageBox.StandardButton.Ok:
+            return
+        output = self.save_pdf("Save edited copy")
+        if output:
+            self.run_job(lambda: SmartPDF.replace_text(source, output, old, new),
+                         lambda result: self.done("Edited copy created — inspect layout", result),
+                         "Replacing searchable text")
+
+    def create_form_field(self):
+        source = self.choose_pdf("Select PDF for a new form field")
+        if not source:
+            return
+        page, ok = QInputDialog.getInt(self, "Create form field", "Page number:", 1, 1, 100000)
+        if not ok:
+            return
+        name, ok = QInputDialog.getText(self, "Create form field", "Field name (unique):")
+        if not ok or not name.strip():
+            return
+        kind, ok = QInputDialog.getItem(
+            self, "Create form field", "Field type:",
+            ["text", "checkbox", "choice"], 0, False
+        )
+        if not ok:
+            return
+        coords, ok = QInputDialog.getText(
+            self, "Field position (PDF points)",
+            "Rectangle x0,y0,x1,y1 (example: 72,100,260,126):",
+            text="72,100,260,126"
+        )
+        if not ok:
+            return
+        try:
+            values = [float(part.strip()) for part in coords.split(",")]
+            if len(values) != 4:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid rectangle", "Enter four comma-separated numbers.")
+            return
+        output = self.save_pdf("Save fillable form PDF")
+        if output:
+            self.run_job(
+                lambda: SmartPDF.create_form_field(
+                    source, output, page, name, kind, *values, label=name
+                ),
+                lambda result: self.done("Form field added", result),
+                "Creating fillable form field"
+            )
 
     def add_watermark(self):
         source = self.choose_pdf("Select PDF to watermark")
