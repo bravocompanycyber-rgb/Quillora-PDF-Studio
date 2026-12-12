@@ -33,6 +33,8 @@ def get_connection():
 def initialize_database():
     """Purge any persistent database created by earlier Quillora versions."""
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if DATABASE_PATH.is_symlink():
+        raise RuntimeError("Refusing to follow a symbolic-link document database.")
     if DATABASE_PATH.exists():
         connection = sqlite3.connect(str(DATABASE_PATH), timeout=20)
         try:
