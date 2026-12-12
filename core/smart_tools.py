@@ -188,7 +188,8 @@ class SmartPDF:
 
         Lossy image recompression is opt-in. The original is considered as a
         candidate too, so this operation never deliberately returns a larger
-        file when an unchanged copy is smaller.
+        file when an unchanged copy is smaller. Only one best candidate is
+        retained at a time to limit temporary disk usage.
         """
         source = SmartPDF._source(source)
         destination = validate_destination(source, output)
@@ -199,6 +200,7 @@ class SmartPDF:
         best_size = before
         selected = "original"
         lossy_used = False
+        skipped_profiles = []
 
         with tempfile.TemporaryDirectory(
             prefix="quillora-smart-compress-", dir=str(destination.parent)
@@ -209,34 +211,52 @@ class SmartPDF:
             lossless_size = lossless_path.stat().st_size
             if lossless_size < best_size:
                 best_path, best_size, selected = lossless_path, lossless_size, "lossless"
+            else:
+                lossless_path.unlink(missing_ok=True)
 
             if allow_lossy:
-                # Progressively stronger image profiles; keep the best valid
-                # candidate and never trade file size for no measurable gain.
+                # Progressively stronger image profiles; discard every candidate
+                # that does not provide a material reduction.
                 for quality, dimension in ((85, 2400), (75, 1800), (65, 1400)):
                     candidate = work_dir / f"images-q{quality}-d{dimension}.pdf"
-                    SmartPDF.compress_images(
-                        source, candidate, quality=quality, max_dimension=dimension
-                    )
-                    with fitz.open(candidate) as check:
-                        if check.needs_pass or len(check) == 0:
-                            continue
-                        candidate_size = candidate.stat().st_size
-                    minimum_gain = max(1024, int(best_size * 0.01))
-                    if candidate_size <= best_size - minimum_gain:
-                        best_path, best_size = candidate, candidate_size
-                        selected = f"lossy-q{quality}-d{dimension}"
-                        lossy_used = True
+                    try:
+                        SmartPDF.compress_images(
+                            source, candidate, quality=quality, max_dimension=dimension
+                        )
+                        with fitz.open(candidate) as check:
+                            if check.needs_pass or len(check) == 0:
+                                raise RuntimeError("Candidate failed PDF verification.")
+                            candidate_size = candidate.stat().st_size
+                        minimum_gain = max(1024, int(best_size * 0.01))
+                        if candidate_size <= best_size - minimum_gain:
+                            if best_path != source:
+                                best_path.unlink(missing_ok=True)
+                            best_path, best_size = candidate, candidate_size
+                            selected = f"lossy-q{quality}-d{dimension}"
+                            lossy_used = True
+                        else:
+                            candidate.unlink(missing_ok=True)
+                    except Exception as exc:
+                        candidate.unlink(missing_ok=True)
+                        skipped_profiles.append(f"q{quality}: {type(exc).__name__}")
 
             with atomic_output_path(destination) as temporary:
                 shutil.copyfile(best_path, temporary)
+                with fitz.open(temporary) as verification:
+                    if verification.needs_pass or len(verification) == 0:
+                        raise RuntimeError("Compressed output failed PDF verification.")
 
-        with fitz.open(destination) as verification:
-            if verification.needs_pass or len(verification) == 0:
-                destination.unlink(missing_ok=True)
-                raise RuntimeError("Compressed output failed PDF verification.")
         after = destination.stat().st_size
         saved = max(0, before - after)
+        message = (
+            "No smaller verified output was found; an unchanged copy was saved."
+            if selected == "original" else
+            "Image quality may have been reduced. Review the output before sharing."
+            if lossy_used else
+            "Lossless optimization selected the smallest output."
+        )
+        if skipped_profiles:
+            message += " Some lossy profiles were skipped after processing errors."
         return {
             "path": destination,
             "before_bytes": before,
@@ -245,14 +265,10 @@ class SmartPDF:
             "reduction_percent": round(saved * 100 / before, 2) if before else 0.0,
             "selected_profile": selected,
             "lossy": lossy_used,
-            "message": (
-                "No smaller verified output was found; an unchanged copy was saved."
-                if selected == "original" else
-                "Image quality may have been reduced. Review the output before sharing."
-                if lossy_used else
-                "Lossless optimization selected the smallest output."
-            ),
+            "skipped_profiles": skipped_profiles,
+            "message": message,
         }
+
 
     @staticmethod
     def compare(first, second):
