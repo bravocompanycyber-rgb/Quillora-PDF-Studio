@@ -2,13 +2,12 @@
 
 Credentials are stored through the operating-system keyring (Windows Credential
 Manager when available), never in the JSON settings file. HTTPS is mandatory.
-Uploads use ETags for optimistic concurrency and preserve a remote revision copy.
+Uploads use ETags for optimistic concurrency and shared review comments.
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
-import re
 from urllib.parse import quote, urlsplit, urlunsplit
 import uuid
 import xml.etree.ElementTree as ET
@@ -54,9 +53,10 @@ def configure_workspace(url: str, username: str, password: str, remote_folder: s
     except Exception as exc:
         raise RuntimeError("The operating-system credential store is unavailable; no password was saved.") from exc
     SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS_PATH.write_text(json.dumps({
-        "url": base, "username": user, "remote_folder": folder
-    }, indent=2), encoding="utf-8")
+    with atomic_output_path(SETTINGS_PATH) as temporary:
+        temporary.write_text(json.dumps({
+            "url": base, "username": user, "remote_folder": folder
+        }, indent=2), encoding="utf-8")
     return {"configured": True, "url": base, "username": user, "remote_folder": folder}
 
 
@@ -65,8 +65,13 @@ def workspace_status() -> dict:
         return {"configured": False}
     try:
         data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
-        return {"configured": True, "url": data["url"], "username": data["username"],
-                "remote_folder": data.get("remote_folder", "/Quillora")}
+        base = _normalise_url(data["url"])
+        username = str(data["username"]).strip()
+        folder = str(data.get("remote_folder", "/Quillora"))
+        if not username or not folder.startswith("/") or "\\\\" in folder or ".." in folder.split("/"):
+            raise ValueError("Invalid workspace settings.")
+        return {"configured": True, "url": base, "username": username,
+                "remote_folder": folder}
     except Exception:
         return {"configured": False, "error": "Workspace settings are invalid."}
 
@@ -138,7 +143,7 @@ class WebDAVWorkspace:
     def upload(self, local_file, remote_name=None, expected_etag=None):
         source = validate_input_file(local_file)
         name = _safe_remote_name(remote_name or source.name)
-        headers = {}
+        headers = {"Content-Type": "application/octet-stream"}
         if expected_etag:
             headers["If-Match"] = str(expected_etag)
         else:
