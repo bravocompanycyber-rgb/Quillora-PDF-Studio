@@ -27,7 +27,7 @@ def _required_application_files() -> tuple[str, ...]:
         return (
             "assets/logo.ico", "docs/FAQ.md",
             "vendor/tesseract/tesseract.exe",
-            "vendor/ghostscript/bin/gswin64c.exe",
+            "vendor/ghostscript/bin/gswin64c.exe", "vendor/ghostscript/iccprofiles/default_rgb.icc",
             "vendor/libreoffice/program/soffice.exe",
             "vendor/java/bin/java.exe",
             "vendor/verapdf/bin/verapdf.bat",
