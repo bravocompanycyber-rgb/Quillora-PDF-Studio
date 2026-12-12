@@ -248,7 +248,8 @@ def test_text_form_fill_enforces_field_maximum_length(tmp_path):
     make_pdf(source)
     SmartPDF.create_form_field(source, blank, 1, "short", "text", 72, 100, 250, 125)
     with fitz.open(blank) as doc:
-        widget = next(doc[0].widgets())
+        page = doc[0]
+        widget = next(page.widgets())
         widget.text_maxlen = 4
         widget.update()
         doc.save(tmp_path / "limited.pdf")
