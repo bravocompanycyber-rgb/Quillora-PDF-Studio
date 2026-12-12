@@ -11,7 +11,7 @@ from pathlib import Path
 from core.config import DATA_DIR, DATABASE_PATH, LOG_DIR, OUTPUT_DIR, TEMP_DIR
 from core.database import initialize_database
 from core.logger import get_logger, purge_legacy_logs
-from core.bundled_tools import bundled_executable, configure_bundled_tools
+from core.bundled_tools import bundled_executable, configure_bundled_tools, smoke_test_bundled_tools
 
 
 def _application_root() -> Path:
@@ -88,6 +88,11 @@ def run_diagnostics():
             "detail": executable or "Required native tool is not available.",
             "optional": not frozen,
         })
+
+    if frozen:
+        configure_bundled_tools()
+        for item in smoke_test_bundled_tools():
+            checks.append({**item, "optional": False})
     for label, path in (("Application data", DATA_DIR),
                         ("Output folder", OUTPUT_DIR), ("Temporary files", TEMP_DIR)):
         try:
