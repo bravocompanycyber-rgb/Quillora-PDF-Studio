@@ -21,6 +21,11 @@ $gsRoot = Join-Path $env:ProgramFiles "gs"
 $gsInstall = Get-ChildItem $gsRoot -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (!$gsInstall) { throw "Ghostscript installation directory was not found." }
 Copy-Item $gsInstall.FullName (Join-Path $vendor "ghostscript") -Recurse -Force
+$iccSource = Get-ChildItem $gsInstall.FullName -Recurse -Filter "default_rgb.icc" | Select-Object -First 1
+if (!$iccSource) { throw "Ghostscript default sRGB ICC profile was not found." }
+$iccTarget = Join-Path $vendor "ghostscript\\iccprofiles"
+New-Item -ItemType Directory -Force -Path $iccTarget | Out-Null
+Copy-Item $iccSource.FullName (Join-Path $iccTarget "default_rgb.icc") -Force
 
 $officeSource = Join-Path $env:ProgramFiles "LibreOffice"
 if (!(Test-Path (Join-Path $officeSource "program\soffice.exe"))) {
