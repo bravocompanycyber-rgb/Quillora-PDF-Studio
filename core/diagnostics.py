@@ -4,7 +4,6 @@ from __future__ import annotations
 import importlib
 import platform
 import shutil
-import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -101,16 +100,12 @@ def run_diagnostics():
                            "detail": f"{type(exc).__name__}: {exc}", "optional": False})
     try:
         initialize_database()
-        with sqlite3.connect(str(DATABASE_PATH), timeout=5) as connection:
-            tables = {row[0] for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            )}
-        if tables - {"settings"}:
-            raise RuntimeError("Unexpected persistent database tables were found.")
-        checks.append({"name": "Privacy-safe local database", "ok": True,
-                       "detail": "Only non-document application settings are permitted.", "optional": False})
+        if DATABASE_PATH.exists():
+            raise RuntimeError("A persistent document database is still present.")
+        checks.append({"name": "Privacy-safe local storage", "ok": True,
+                       "detail": "No persistent document-history database is used.", "optional": False})
     except Exception as exc:
-        checks.append({"name": "Privacy-safe local database", "ok": False,
+        checks.append({"name": "Privacy-safe local storage", "ok": False,
                        "detail": f"{type(exc).__name__}: {exc}", "optional": False})
     root = _application_root()
     missing = [name for name in _required_application_files() if not (root / name).is_file()]
@@ -135,6 +130,6 @@ def repair_local_environment():
         "repaired": repaired,
         "temporary_items_removed": cleanup["removed"],
         "cleanup_failures": cleanup["failures"],
-        "database": str(DATABASE_PATH),
+        "storage": "No persistent document-history database is used.",
         "message": "Application folders and privacy-safe database were verified. Only Quillora's own temporary files were cleaned; user documents were not touched.",
     }
