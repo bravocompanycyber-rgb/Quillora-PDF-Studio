@@ -23,6 +23,9 @@ from core.ocr_engine import OCREngine
 from core.pdf_engine import PDFEngine
 from core.smart_tools import SmartPDF
 from core.diagnostics import run_diagnostics, repair_local_environment
+from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
+from core.standards import convert_to_pdfa, accessibility_preflight
+from core.layout_editor import replace_text_with_style, replace_embedded_image
 from core.workers import TaskRunner
 
 log = logging.getLogger("quillora.ui")
@@ -307,7 +310,8 @@ class MainWindow(QMainWindow):
             ("fa6s.code-compare", "Compare documents", "Find page-by-page selectable-text changes.", self.compare_documents),
             ("fa6s.images", "Visual comparison", "Render both PDFs and save difference images.", self.visual_compare_documents),
             ("fa6s.file-zipper", "Image compression", "Downsample and recompress embedded images; review quality.", self.compress_pdf_images),
-            ("fa6s.pen-to-square", "Replace text", "Replace searchable text in a new copy; inspect layout afterwards.", self.replace_pdf_text),
+            ("fa6s.pen-to-square", "Replace text", "Retain approximate original text style; inspect edited layout.", self.replace_pdf_text),
+            ("fa6s.image", "Replace embedded image", "Replace an image resource while retaining its placement geometry.", self.replace_pdf_image),
             ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field),
             ("fa6s.pen-to-square", "Fill PDF form", "Inspect and fill existing AcroForm fields in a new copy.", self.fill_pdf_form)
         ]
@@ -357,8 +361,12 @@ class MainWindow(QMainWindow):
         l = QVBoxLayout(p)
         l.addWidget(self.heading("Document Security", "Protect local PDF copies with encryption."))
         l.addWidget(ActionCard("fa6s.lock", "Password-protect PDF", "Apply AES-256 encryption to a new output copy.", self.protect_pdf))
+        l.addWidget(ActionCard("fa6s.file-signature", "Certificate digital signature", "Sign a PDF with a PKCS#12 certificate.", self.certificate_sign_document))
+        l.addWidget(ActionCard("fa6s.shield-check", "Verify signatures", "Inspect signature integrity and certificate trust.", self.verify_document_signatures))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Convert to PDF/A", "Use Ghostscript and an ICC profile; validate with veraPDF.", self.convert_pdfa))
+        l.addWidget(ActionCard("fa6s.universal-access", "PDF/UA accessibility preflight", "Find common accessibility issues and remediation actions.", self.pdfua_preflight))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
-        note = QLabel("Keep passwords safe. Losing the password may make the protected document inaccessible. A drawn signature is not a certificate-backed digital signature.")
+        note = QLabel("Keep passwords and private certificates secure. Signature integrity and certificate trust are reported separately. PDF/UA requires semantic tagging, reading-order checks and human review; an automated preflight is not a compliance certificate.")
         note.setObjectName("Muted")
         note.setWordWrap(True)
         l.addWidget(note)
@@ -952,6 +960,101 @@ class MainWindow(QMainWindow):
                 self.run_job(lambda: SmartPDF.fill_form_fields(source, output, {field["name"]: value}),
                     lambda result: self.done("Form field updated", result), "Filling PDF form")
         self.run_job(lambda: SmartPDF.list_form_fields(source), choose_field, "Inspecting form fields")
+
+    def certificate_sign_document(self):
+        source = self.choose_pdf("Select PDF to digitally sign")
+        if not source:
+            return
+        pfx = QFileDialog.getOpenFileName(self, "Select signing certificate", "", "PKCS#12 certificate (*.pfx *.p12)")[0]
+        if not pfx:
+            return
+        password, accepted = QInputDialog.getText(self, "Certificate password", "PFX/P12 password:", QLineEdit.EchoMode.Password)
+        if not accepted:
+            return
+        output = self.save_pdf("Save digitally signed PDF")
+        if output:
+            self.run_job(lambda: certificate_sign_pdf(source, output, pfx, password),
+                         lambda result: self.done("Certificate signature created", result),
+                         "Signing PDF with certificate")
+
+    def verify_document_signatures(self):
+        source = self.choose_pdf("Select PDF to verify")
+        if not source:
+            return
+        roots = QFileDialog.getOpenFileNames(self, "Optional trusted CA certificates", "", "Certificates (*.pem *.der *.crt *.cer)")[0]
+        def show(report):
+            lines = [f"File: {report['file']}", f"Signatures: {report['signature_count']}", report["note"], ""]
+            for item in report["signatures"]:
+                lines.extend([f"{item['field_name']}:",
+                    f"  Integrity: {'PASS' if item['intact'] else 'FAIL'}",
+                    f"  Cryptographic validity: {'PASS' if item['cryptographically_valid'] else 'FAIL'}",
+                    f"  Certificate trusted: {'YES' if item['trusted'] else 'NOT ESTABLISHED'}",
+                    f"  Details: {item['summary']}", ""])
+            if not report["signatures"]:
+                lines.append("No embedded digital signatures were found.")
+            QMessageBox.information(self, "Signature verification", "\n".join(lines)[:12000])
+        self.run_job(lambda: verify_signatures(source, roots), show, "Verifying PDF signatures")
+
+    def convert_pdfa(self):
+        source = self.choose_pdf("Select PDF to convert to PDF/A")
+        if not source:
+            return
+        icc = QFileDialog.getOpenFileName(self, "Select RGB ICC colour profile", "", "ICC profiles (*.icc *.icm)")[0]
+        if not icc:
+            return
+        profile, accepted = QInputDialog.getItem(self, "PDF/A conversion", "Target profile:", ["2b", "1b", "3b"], 0, False)
+        if not accepted:
+            return
+        output = self.save_pdf("Save PDF/A copy")
+        if output:
+            def show(result):
+                QMessageBox.information(self, "PDF/A conversion",
+                    f"Created: {result['path']}\nTarget: {result['profile']}\n\n"
+                    "Conversion is not proof of conformance. Run the PDF/A validator and review any reported failures.")
+            self.run_job(lambda: convert_to_pdfa(source, output, icc, profile), show,
+                         "Converting PDF to archival format")
+
+    def pdfua_preflight(self):
+        source = self.choose_pdf("Select PDF for accessibility preflight")
+        if not source:
+            return
+        def show(report):
+            lines = [f"File: {report['file']}", "Automated compliance claim: NO", report["note"], ""]
+            for item in report["findings"]:
+                lines.append(f"[{item['severity'].upper()}] {item['issue']}")
+                lines.append("  Action: " + item["action"])
+            if not report["findings"]:
+                lines.append("No basic preflight issues were detected. Semantic tagging and reading order still need human review.")
+            QMessageBox.information(self, "PDF/UA accessibility preflight", "\n".join(lines)[:12000])
+        self.run_job(lambda: accessibility_preflight(source), show, "Checking PDF accessibility")
+
+    def replace_pdf_image(self):
+        source = self.choose_pdf("Select PDF containing image to replace")
+        if not source:
+            return
+        try:
+            import fitz
+            with fitz.open(source) as doc:
+                refs = sorted({item[0] for page in doc for item in page.get_images(full=True)})
+        except Exception as exc:
+            QMessageBox.critical(self, "Image inspection failed", str(exc))
+            return
+        if not refs:
+            QMessageBox.information(self, "No images", "No embedded image resources were found.")
+            return
+        selected, accepted = QInputDialog.getItem(self, "Select embedded image", "PDF image object reference:",
+                                                  [str(value) for value in refs], 0, False)
+        if not accepted:
+            return
+        replacement = QFileDialog.getOpenFileName(self, "Select replacement image", "",
+                                                   "Images (*.png *.jpg *.jpeg *.tif *.tiff *.bmp)")[0]
+        if not replacement:
+            return
+        output = self.save_pdf("Save image-edited PDF")
+        if output:
+            self.run_job(lambda: replace_embedded_image(source, output, int(selected), replacement),
+                         lambda result: self.done("Image resource replaced", result),
+                         "Replacing embedded image")
 
     def add_watermark(self):
         source = self.choose_pdf("Select PDF to watermark")
