@@ -22,6 +22,7 @@ from core.database import initialize_database, get_recent_documents, record_docu
 from core.ocr_engine import OCREngine
 from core.pdf_engine import PDFEngine
 from core.smart_tools import SmartPDF
+from core.diagnostics import run_diagnostics, repair_local_environment
 from core.workers import TaskRunner
 
 log = logging.getLogger("quillora.ui")
@@ -225,6 +226,7 @@ class MainWindow(QMainWindow):
         self.dashboard_card(grid, 0, 1, "fa6s.scissors", "Split PDF", "Export each page separately.", self.split_pdf)
         self.dashboard_card(grid, 1, 0, "fa6s.file-zipper", "Compress PDF", "Optimize PDF structure and streams.", self.compress_pdf)
         self.dashboard_card(grid, 1, 1, "fa6s.images", "PDF to images", "Export pages as PNG files.", self.convert_pdf_images)
+        self.dashboard_card(grid, 2, 0, "fa6s.stethoscope", "System self-check", "Detect missing dependencies and repair app-owned folders safely.", self.system_self_check)
         l.addLayout(grid)
         l.addWidget(QLabel("Recent documents"))
         self.recent = QListWidget()
@@ -679,6 +681,30 @@ class MainWindow(QMainWindow):
                 f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
                 "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
         self.run_job(work, report, "Batch compressing")
+
+
+    def system_self_check(self):
+        def show(report):
+            lines = ["Overall status: " + ("HEALTHY" if report["healthy"] else "ATTENTION REQUIRED"), ""]
+            for item in report["checks"]:
+                status = "OK" if item["ok"] else ("OPTIONAL" if item["optional"] else "FAILED")
+                lines.append(f"[{status}] {item['name']}: {item['detail']}")
+            message = "\n".join(lines)
+            if report["failed_count"]:
+                answer = QMessageBox.warning(
+                    self, "Quillora system check",
+                    message + "\n\nRepair app-owned folders and database?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes
+                )
+                if answer == QMessageBox.StandardButton.Yes:
+                    def repaired(result):
+                        QMessageBox.information(self, "Local repair", result["message"])
+                        self.run_job(run_diagnostics, show, "Verifying repaired environment")
+                    self.run_job(repair_local_environment, repaired, "Repairing local environment")
+                    return
+            QMessageBox.information(self, "Quillora system check", message[:12000])
+        self.run_job(run_diagnostics, show, "Checking application environment")
 
     def inspect_document(self):
         source = self.choose_pdf("Select PDF to inspect")

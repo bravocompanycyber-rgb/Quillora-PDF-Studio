@@ -136,3 +136,19 @@ def test_fill_form_rejects_unknown_field(tmp_path):
     with pytest.raises(ValueError, match="Unknown form"):
         SmartPDF.fill_form_fields(source, output, {"missing": "value"})
     assert not output.exists()
+
+
+def test_diagnostics_report_runtime_and_database():
+    from core.diagnostics import run_diagnostics
+    report = run_diagnostics()
+    names = {item["name"] for item in report["checks"]}
+    assert "Python runtime" in names
+    assert "Local database" in names
+    assert isinstance(report["healthy"], bool)
+
+
+def test_environment_repair_preserves_existing_user_files():
+    from core.diagnostics import repair_local_environment
+    result = repair_local_environment()
+    assert result["success"] is True
+    assert "Existing user files were preserved." in result["message"]
