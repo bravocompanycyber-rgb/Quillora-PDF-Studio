@@ -74,3 +74,69 @@ def configure_bundled_tools() -> dict:
             "verapdf": verapdf,
         },
     }
+
+
+
+def smoke_test_bundled_tools(timeout=25) -> list[dict]:
+    """Launch every bundled native utility using only its packaged paths."""
+    import subprocess
+    import tempfile
+
+    tools = configure_bundled_tools().get("tools", {})
+    checks = []
+    commands = (
+        ("Tesseract OCR", "tesseract", ["--list-langs"], False),
+        ("Ghostscript PDF/A", "ghostscript", ["--version"], False),
+        ("LibreOffice conversion", "libreoffice", ["--version"], False),
+        ("Java runtime", "java", ["-version"], False),
+        ("veraPDF validator", "verapdf", ["--version"], True),
+    )
+    with tempfile.TemporaryDirectory(prefix="quillora-tool-check-") as profile:
+        profile_path = Path(profile)
+        roaming = profile_path / "Roaming"
+        local = profile_path / "Local"
+        roaming.mkdir()
+        local.mkdir()
+        environment = os.environ.copy()
+        existing = environment.get("JAVA_TOOL_OPTIONS", "").strip()
+        option = f'-Duser.home="{profile_path}"'
+        environment["JAVA_TOOL_OPTIONS"] = (existing + " " + option).strip()
+        environment["APPDATA"] = str(roaming)
+        environment["LOCALAPPDATA"] = str(local)
+        environment["USERPROFILE"] = str(profile_path)
+        environment["HOME"] = str(profile_path)
+
+        for label, key, arguments, is_batch in commands:
+            executable = tools.get(key)
+            if not executable:
+                checks.append({"name": label, "ok": False, "detail": "Bundled executable is missing."})
+                continue
+            try:
+                if is_batch:
+                    command = f'"{executable}" ' + " ".join(arguments)
+                    result = subprocess.run(
+                        command, shell=(os.name == "nt"), capture_output=True,
+                        text=True, timeout=max(5, int(timeout)), check=False,
+                        env=environment,
+                    )
+                else:
+                    result = subprocess.run(
+                        [executable, *arguments], capture_output=True, text=True,
+                        timeout=max(5, int(timeout)), check=False, env=environment,
+                    )
+                output = (result.stdout or "") + "\n" + (result.stderr or "")
+                ok = result.returncode == 0
+                if key == "tesseract":
+                    ok = ok and any(line.strip() == "eng" for line in output.splitlines())
+                    if not ok and result.returncode == 0:
+                        output += "\nEnglish tessdata is missing."
+                checks.append({
+                    "name": label, "ok": ok,
+                    "detail": output.strip()[-500:] or f"Exit code {result.returncode}",
+                })
+            except Exception as exc:
+                checks.append({
+                    "name": label, "ok": False,
+                    "detail": f"{type(exc).__name__}: {exc}",
+                })
+    return checks
