@@ -650,12 +650,29 @@ class SmartPDF:
                 if os.name == "nt" and str(executable).lower().endswith(".bat")
                 else [executable, "-f", profile, str(source)]
             )
-            completed = subprocess.run(
-                command,
-                shell=(os.name == "nt" and str(executable).lower().endswith(".bat")),
-                capture_output=True, text=True, timeout=max(10, min(int(timeout), 600)),
-                check=False,
-            )
+            # veraPDF/Java may create per-user configuration files. Redirect
+            # its user profile to a temporary directory that is removed on exit.
+            with tempfile.TemporaryDirectory(prefix="quillora-verapdf-") as profile_dir:
+                profile_path = Path(profile_dir)
+                roaming = profile_path / "Roaming"
+                local = profile_path / "Local"
+                roaming.mkdir()
+                local.mkdir()
+                environment = os.environ.copy()
+                java_home_option = f'-Duser.home="{profile_path}"'
+                existing_java_options = environment.get("JAVA_TOOL_OPTIONS", "").strip()
+                environment["JAVA_TOOL_OPTIONS"] = (
+                    (existing_java_options + " " + java_home_option).strip()
+                )
+                environment["APPDATA"] = str(roaming)
+                environment["LOCALAPPDATA"] = str(local)
+                completed = subprocess.run(
+                    command,
+                    shell=(os.name == "nt" and str(executable).lower().endswith(".bat")),
+                    capture_output=True, text=True,
+                    timeout=max(10, min(int(timeout), 600)),
+                    check=False, env=environment,
+                )
         except subprocess.TimeoutExpired as exc:
             raise TimeoutError("veraPDF validation exceeded the time limit.") from exc
         output = completed.stdout or ""
@@ -685,5 +702,5 @@ class SmartPDF:
         """Detect standards validators without claiming conformance."""
         return {
             "veraPDF": (bundled_executable("verapdf", "bin", "verapdf.bat") or shutil.which("verapdf") or shutil.which("verapdf.bat")),
-            "notes": "Install/configure veraPDF separately to validate PDF/A or PDF/UA. Availability is not conformance.",
+            "notes": "Bundled in the portable release; source builds may provide veraPDF on PATH. Availability is not conformance.",
         }
