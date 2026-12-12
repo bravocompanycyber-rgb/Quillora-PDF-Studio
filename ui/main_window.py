@@ -453,7 +453,7 @@ class MainWindow(QMainWindow):
         self._callbacks.pop(job, None)
         log.error("Background task failed: %s\n%s", error, detail)
         QMessageBox.critical(self, "Operation failed", error)
-        self.statusBar().showMessage("Failed. See logs/quillora.log.", 8000)
+        self.statusBar().showMessage("Failed. Quillora does not save document-processing logs.", 8000)
 
     def _job_finished(self, job):
         if not self.runner.active_job_ids():
