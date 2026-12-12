@@ -285,7 +285,7 @@ def replace_image_placement(source, output, page_number, placement_index, replac
             if not still_used:
                 # Replace the now-unreferenced image object with a transparent
                 # pixel so its original embedded bytes cannot be extracted.
-                doc.delete_image(selected_xref)
+                page.delete_image(selected_xref)
                 page = doc.reload_page(page)
         page.insert_image(rect, filename=str(replacement), keep_proportion=True, overlay=True)
         with atomic_output_path(destination) as temporary:
