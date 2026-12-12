@@ -29,7 +29,7 @@ def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
         raise ValueError("Supported Ghostscript conversion targets are PDF/A-1b, PDF/A-2b and PDF/A-3b.")
     executable = pdfa_converter_status()
     if not executable:
-        raise FileNotFoundError("Ghostscript was not found. Install Ghostscript and ensure gswin64c is on PATH.")
+        raise FileNotFoundError("Bundled Ghostscript is unavailable. Run Quillora's system self-check or reinstall the portable application.")
     # A temporary definition file binds the output intent to the supplied ICC profile.
     with atomic_output_path(destination) as temporary:
         definition = temporary.with_suffix(".PDFA_def.ps")
