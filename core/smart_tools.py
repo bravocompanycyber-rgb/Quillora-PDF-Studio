@@ -180,10 +180,10 @@ class SmartPDF:
                     found += 1
                 if matches:
                     page.apply_redactions(images=0, graphics=0, text=0)
+                    page = doc.reload_page(page)
                     for rect in matches:
-                        # insert_textbox can silently return a negative spare-height
-                        # value when the replacement does not fit. Use a baseline
-                        # insertion so the replacement is reliably written.
+                        # Reload after applying redactions: PyMuPDF invalidates
+                        # cached page objects during content-stream updates.
                         baseline = fitz.Point(rect.x0, max(rect.y1 - 2, rect.y0 + 9))
                         page.insert_text(
                             baseline, new_text, fontsize=max(8, min(12, rect.height * 0.8)),
