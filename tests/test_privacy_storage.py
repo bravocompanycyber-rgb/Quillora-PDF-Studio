@@ -1,9 +1,10 @@
 import sqlite3
+from pathlib import Path
 
 import core.database as database
 
 
-def test_initialization_purges_legacy_document_and_operation_history(tmp_path, monkeypatch):
+def test_initialization_removes_legacy_document_and_operation_database(tmp_path, monkeypatch):
     path = tmp_path / "quillora.db"
     monkeypatch.setattr(database, "DATABASE_PATH", path)
     with sqlite3.connect(path) as connection:
@@ -12,16 +13,12 @@ def test_initialization_purges_legacy_document_and_operation_history(tmp_path, m
         connection.execute("CREATE TABLE processing_history (source TEXT, destination TEXT)")
         connection.execute("INSERT INTO processing_history VALUES ('/private/a.pdf', '/private/b.pdf')")
     database.initialize_database()
-    with sqlite3.connect(path) as connection:
-        tables = {row[0] for row in connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        )}
-        assert "documents" not in tables
-        assert "processing_history" not in tables
-        assert "settings" in tables
+    assert not path.exists()
+    assert not Path(str(path) + "-wal").exists()
+    assert not Path(str(path) + "-shm").exists()
 
 
-def test_document_and_operation_history_apis_do_not_persist(tmp_path, monkeypatch):
+def test_document_and_operation_history_apis_never_create_storage(tmp_path, monkeypatch):
     path = tmp_path / "quillora.db"
     monkeypatch.setattr(database, "DATABASE_PATH", path)
     database.initialize_database()
@@ -29,12 +26,7 @@ def test_document_and_operation_history_apis_do_not_persist(tmp_path, monkeypatc
     assert database.record_operation("convert", "/private/a.pdf", "/private/b.pdf") is None
     assert database.get_recent_documents() == []
     assert database.get_recent_operations() == []
-    with sqlite3.connect(path) as connection:
-        tables = {row[0] for row in connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        )}
-        assert "documents" not in tables
-        assert "processing_history" not in tables
+    assert not path.exists()
 
 
 def test_application_logger_does_not_create_or_propagate_file_logs():
