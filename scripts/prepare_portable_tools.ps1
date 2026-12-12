@@ -23,7 +23,7 @@ if (!$gsInstall) { throw "Ghostscript installation directory was not found." }
 Copy-Item $gsInstall.FullName (Join-Path $vendor "ghostscript") -Recurse -Force
 $iccSource = Get-ChildItem $gsInstall.FullName -Recurse -Filter "default_rgb.icc" | Select-Object -First 1
 if (!$iccSource) { throw "Ghostscript default sRGB ICC profile was not found." }
-$iccTarget = Join-Path $vendor "ghostscript\\iccprofiles"
+$iccTarget = Join-Path $vendor "ghostscript\iccprofiles"
 New-Item -ItemType Directory -Force -Path $iccTarget | Out-Null
 Copy-Item $iccSource.FullName (Join-Path $iccTarget "default_rgb.icc") -Force
 
@@ -78,6 +78,28 @@ if (!$veraCli) { throw "veraPDF CLI was not installed." }
 & $veraCli.FullName --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF CLI could not start." }
 
+# Configure the copied tools exactly as the portable application will.
+$env:JAVA_HOME = Join-Path $vendor "java"
+$env:TESSDATA_PREFIX = Join-Path $vendor "tesseract\tessdata"
+$gsRootBundled = Join-Path $vendor "ghostscript"
+$env:GS_LIB = @(
+    (Join-Path $gsRootBundled "lib"),
+    (Join-Path $gsRootBundled "Resource\Init"),
+    (Join-Path $gsRootBundled "Resource\Font"),
+    (Join-Path $gsRootBundled "Resource\ColorSpace")
+) -join ";"
+$toolPaths = @(
+    (Join-Path $vendor "tesseract"),
+    (Join-Path $vendor "ghostscript\bin"),
+    (Join-Path $vendor "libreoffice\program"),
+    (Join-Path $vendor "libreoffice\URE\bin"),
+    (Join-Path $vendor "libreoffice\URE\lib"),
+    (Join-Path $vendor "java\bin"),
+    (Join-Path $vendor "java\bin\server"),
+    $veraCli.DirectoryName
+)
+$env:PATH = (($toolPaths -join ";") + ";" + $env:PATH)
+
 # Confirm every bundled executable and profile before packaging.
 $required = @(
     (Join-Path $vendor "tesseract\tesseract.exe"),
@@ -93,6 +115,10 @@ foreach ($path in $required) {
 
 & (Join-Path $vendor "tesseract\tesseract.exe") --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled Tesseract failed its startup check." }
+$langs = & (Join-Path $vendor "tesseract\tesseract.exe") --list-langs 2>&1
+if ($LASTEXITCODE -ne 0 -or ($langs -notmatch "(?m)^eng$")) {
+    throw "Bundled Tesseract English language data is unavailable."
+}
 & (Join-Path $vendor "ghostscript\bin\gswin64c.exe") --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled Ghostscript failed its startup check." }
 & (Join-Path $vendor "libreoffice\program\soffice.exe") --version
