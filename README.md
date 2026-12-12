@@ -47,6 +47,8 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - Smart lossless structural compression plus optional lossy embedded-image downsampling/recompression with measured size-change reports
 - Document health inspection, best-effort repair, selectable-text comparison and rendered visual comparison with difference images
 - Style-aware searchable-text replacement (approximate font/size/colour), embedded image resource replacement, AcroForm creation/filling and JSON-driven multi-field forms with safe validation/calculation rules
+- PDF-to-editable-DOCX reconstruction and Office/ODF-to-PDF conversion through optional LibreOffice
+- Optional HTTPS WebDAV shared workspace with OS-keyring credentials, ETag-protected uploads, downloads and shared review comments
 - PKCS#12 certificate-backed PDF signing and signature integrity/trust verification
 - PDF/A-1b/2b/3b conversion through optional Ghostscript plus veraPDF validation; PDF/UA accessibility preflight and remediation checklist
 - AES-256 password-protected PDF output
@@ -76,4 +78,4 @@ No application can honestly be guaranteed crash-proof. Quillora uses background 
 
 ## Feature roadmap
 
-Quillora now includes certificate signing and signature inspection, JSON-driven advanced form authoring with safe declarative rules, style-aware text replacement and embedded image-resource replacement, and PDF/A conversion for conformance level B. These are not a claim of pixel-perfect editing or automatic PDF/UA compliance: font embedding/kerning may change, shared image resources are replaced together, PDF/UA semantic tagging and reading order require human remediation, and every PDF/A output must be validated with veraPDF. Ghostscript, an ICC profile and veraPDF are separate optional installations. Office round-trip conversion and cloud collaboration remain outside this local release. See the feature matrix.
+Quillora now includes certificate signing and signature inspection, JSON-driven advanced form authoring with safe declarative rules, style-aware text replacement and embedded image-resource replacement, and PDF/A conversion for conformance level B. These are not a claim of pixel-perfect editing or automatic PDF/UA compliance: font embedding/kerning may change, shared image resources are replaced together, PDF/UA semantic tagging and reading order require human remediation, and every PDF/A output must be validated with veraPDF. Ghostscript, an ICC profile and veraPDF are separate optional installations. PDF-to-DOCX is a reconstruction, not a fidelity-guaranteed round trip. Office-to-PDF requires LibreOffice. WebDAV sharing requires a server/account; real-time simultaneous editing and a hosted identity service are not included. PDF/UA semantic tagging and reading order still require authoring decisions and human review. See the feature matrix.
