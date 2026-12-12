@@ -1,0 +1,87 @@
+$ErrorActionPreference = "Stop"
+
+$root = $env:GITHUB_WORKSPACE
+$vendor = Join-Path $root "vendor"
+New-Item -ItemType Directory -Force -Path $vendor | Out-Null
+
+# Build-time downloads only. The installed folders are copied into the portable
+# application; the end user's Windows installation is not modified.
+choco install tesseract -y --no-progress
+choco install ghostscript -y --no-progress
+choco install libreoffice-fresh -y --no-progress
+choco install temurin21jre -y --no-progress
+
+$tesseractSource = Join-Path $env:ProgramFiles "Tesseract-OCR"
+if (!(Test-Path (Join-Path $tesseractSource "tesseract.exe"))) {
+    throw "Tesseract installation was not found at $tesseractSource"
+}
+Copy-Item $tesseractSource (Join-Path $vendor "tesseract") -Recurse -Force
+
+$gsRoot = Join-Path $env:ProgramFiles "gs"
+$gsInstall = Get-ChildItem $gsRoot -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (!$gsInstall) { throw "Ghostscript installation directory was not found." }
+Copy-Item $gsInstall.FullName (Join-Path $vendor "ghostscript") -Recurse -Force
+
+$officeSource = Join-Path $env:ProgramFiles "LibreOffice"
+if (!(Test-Path (Join-Path $officeSource "program\soffice.exe"))) {
+    throw "LibreOffice installation was not found at $officeSource"
+}
+Copy-Item $officeSource (Join-Path $vendor "libreoffice") -Recurse -Force
+
+$jreRoot = Join-Path $env:ProgramFiles "Eclipse Adoptium"
+$jreInstall = Get-ChildItem $jreRoot -Directory | Where-Object { $_.Name -match "^jre-21" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (!$jreInstall) { throw "Temurin 21 JRE installation was not found." }
+Copy-Item $jreInstall.FullName (Join-Path $vendor "java") -Recurse -Force
+
+$javaBin = Join-Path $vendor "java\bin"
+$env:JAVA_HOME = Join-Path $vendor "java"
+$env:PATH = "$javaBin;$env:PATH"
+
+# Install veraPDF unattended into the vendor folder, selecting the CLI only.
+$veraZip = Join-Path $env:RUNNER_TEMP "verapdf-installer.zip"
+$veraExtract = Join-Path $env:RUNNER_TEMP "verapdf-installer"
+Invoke-WebRequest -Uri "https://downloads.verapdf.org/rel/verapdf-installer.zip" -OutFile $veraZip
+Expand-Archive -Path $veraZip -DestinationPath $veraExtract -Force
+$installer = Get-ChildItem $veraExtract -Recurse -Filter "vera-install.bat" | Select-Object -First 1
+if (!$installer) { throw "veraPDF installer script was not found in the downloaded package." }
+
+$veraTarget = Join-Path $vendor "verapdf"
+$escapedTarget = [System.Security.SecurityElement]::Escape($veraTarget)
+$xml = @"
+<AutomatedInstallation langpack="eng">
+  <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+  <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
+    <installpath>$escapedTarget</installpath>
+  </com.izforge.izpack.panels.target.TargetPanel>
+  <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+    <pack index="0" name="veraPDF GUI" selected="false"/>
+    <pack index="1" name="veraPDF CLI" selected="true"/>
+    <pack index="2" name="veraPDF Documentation" selected="false"/>
+    <pack index="3" name="veraPDF Sample Plugins" selected="false"/>
+  </com.izforge.izpack.panels.packs.PacksPanel>
+  <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+  <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+</AutomatedInstallation>
+"@
+$xmlPath = Join-Path $env:RUNNER_TEMP "verapdf-auto-install.xml"
+Set-Content -Path $xmlPath -Value $xml -Encoding UTF8
+& $installer.FullName $xmlPath
+if ($LASTEXITCODE -ne 0) { throw "veraPDF unattended installation failed with exit code $LASTEXITCODE" }
+
+$veraCli = Get-ChildItem $veraTarget -Recurse -Filter "verapdf.bat" | Select-Object -First 1
+if (!$veraCli) { throw "veraPDF CLI was not installed." }
+& $veraCli.FullName --version
+if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF CLI could not start." }
+
+# Confirm every bundled executable before packaging.
+$required = @(
+    (Join-Path $vendor "tesseract\tesseract.exe"),
+    (Join-Path $vendor "libreoffice\program\soffice.exe"),
+    (Join-Path $vendor "ghostscript\bin\gswin64c.exe"),
+    $veraCli.FullName,
+    (Join-Path $vendor "java\bin\java.exe")
+)
+foreach ($path in $required) {
+    if (!(Test-Path $path)) { throw "Required bundled tool is missing: $path" }
+}
+Write-Host "Portable native tools prepared successfully."
