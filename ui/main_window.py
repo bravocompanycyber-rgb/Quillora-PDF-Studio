@@ -26,7 +26,7 @@ from core.smart_tools import SmartPDF
 from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
 from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
-from core.layout_editor import replace_text_with_style, replace_embedded_image
+from core.layout_editor import replace_text_with_style, replace_embedded_image, list_image_placements, replace_image_placement
 from core.annotations import add_highlight, add_note
 from core.office_bridge import pdf_to_docx, office_to_pdf, libreoffice_status
 from core.cloud_workspace import configure_workspace, WebDAVWorkspace, workspace_status
@@ -1113,28 +1113,39 @@ class MainWindow(QMainWindow):
         if not source:
             return
         try:
-            import fitz
-            with fitz.open(source) as doc:
-                refs = sorted({item[0] for page in doc for item in page.get_images(full=True)})
+            placements = list_image_placements(source)
         except Exception as exc:
             QMessageBox.critical(self, "Image inspection failed", str(exc))
             return
-        if not refs:
-            QMessageBox.information(self, "No images", "No embedded image resources were found.")
+        if not placements:
+            QMessageBox.information(self, "No images", "No visible embedded image placements were found.")
             return
-        selected, accepted = QInputDialog.getItem(self, "Select embedded image", "PDF image object reference:",
-                                                  [str(value) for value in refs], 0, False)
+        labels = [
+            f"Page {item['page']} · Placement {item['placement']} · "
+            f"{item['width']}×{item['height']} px · {item['bbox']}"
+            for item in placements
+        ]
+        selected, accepted = QInputDialog.getItem(
+            self, "Select image placement", "Image occurrence to replace:", labels, 0, False
+        )
         if not accepted:
             return
-        replacement = QFileDialog.getOpenFileName(self, "Select replacement image", "",
-                                                   "Images (*.png *.jpg *.jpeg *.tif *.tiff *.bmp)")[0]
+        replacement = QFileDialog.getOpenFileName(
+            self, "Select replacement image", "",
+            "Images (*.png *.jpg *.jpeg *.tif *.tiff *.bmp)"
+        )[0]
         if not replacement:
             return
+        item = placements[labels.index(selected)]
         output = self.save_pdf("Save image-edited PDF")
         if output:
-            self.run_job(lambda: replace_embedded_image(source, output, int(selected), replacement),
-                         lambda result: self.done("Image resource replaced", result),
-                         "Replacing embedded image")
+            self.run_job(
+                lambda: replace_image_placement(
+                    source, output, item["page"] - 1, item["placement"] - 1, replacement
+                ),
+                lambda result: self.done("Image placement replaced", result),
+                "Replacing image placement"
+            )
 
     def add_watermark(self):
         source = self.choose_pdf("Select PDF to watermark")
