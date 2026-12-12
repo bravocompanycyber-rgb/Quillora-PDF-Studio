@@ -1,0 +1,126 @@
+"""JSON-driven AcroForm builder with safe, declarative business rules."""
+from __future__ import annotations
+
+import json
+
+import fitz
+
+from core.form_rules import calculate_form_values, validate_form_values
+from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+
+
+_RULES_ATTACHMENT = "quillora_form_rules.json"
+
+
+def create_advanced_form(source, output, template):
+    """Create several positioned fields and embed the validation/calculation rules.
+
+    Template keys: fields, rules, calculations. Field rectangles use PDF points.
+    No arbitrary JavaScript is stored or executed.
+    """
+    source = validate_input_file(source, suffixes=(".pdf",))
+    destination = validate_destination(source, output)
+    if isinstance(template, (str, bytes)):
+        template = json.loads(template)
+    if not isinstance(template, dict):
+        raise ValueError("The form template must be a JSON object.")
+    fields = template.get("fields") or []
+    rules = template.get("rules") or []
+    calculations = template.get("calculations") or []
+    if not fields or len(fields) > 250:
+        raise ValueError("A form template must contain 1–250 fields.")
+    if not isinstance(rules, list) or not isinstance(calculations, list):
+        raise ValueError("Rules and calculations must be JSON arrays.")
+    # Validate regexes and numeric rule values before modifying the PDF.
+    validate_form_values({}, rules)
+    names = [str(item.get("name", "")).strip() for item in fields]
+    if any(not name for name in names) or len(set(names)) != len(names):
+        raise ValueError("Every form field needs a unique, non-empty name.")
+    widget_types = {
+        "text": fitz.PDF_WIDGET_TYPE_TEXT,
+        "checkbox": fitz.PDF_WIDGET_TYPE_CHECKBOX,
+        "choice": fitz.PDF_WIDGET_TYPE_COMBOBOX,
+    }
+    with fitz.open(source) as doc:
+        if doc.needs_pass:
+            raise ValueError("Unlock the PDF before creating form fields.")
+        for item in fields:
+            kind = str(item.get("type", "text")).lower()
+            if kind not in widget_types:
+                raise ValueError(f"Unsupported field type: {kind}")
+            page_number = int(item.get("page", 1))
+            if not 1 <= page_number <= len(doc):
+                raise ValueError(f"Page number out of range for field {item['name']}.")
+            rect_values = item.get("rect")
+            if not isinstance(rect_values, list) or len(rect_values) != 4:
+                raise ValueError(f"Field {item['name']} needs a four-number rect.")
+            rect = fitz.Rect(*[float(v) for v in rect_values])
+            page = doc[page_number - 1]
+            if rect.is_empty or not page.rect.contains(rect):
+                raise ValueError(f"Field rectangle for {item['name']} must fit inside page {page_number}.")
+            widget = fitz.Widget()
+            widget.field_name = str(item["name"]).strip()
+            widget.field_type = widget_types[kind]
+            widget.rect = rect
+            widget.field_label = str(item.get("label") or item["name"])[:200]
+            if kind == "choice":
+                choices = [str(value) for value in item.get("choices", [])]
+                if not choices or len(choices) > 100:
+                    raise ValueError(f"Choice field {item['name']} needs 1–100 options.")
+                widget.choice_values = choices
+                widget.field_value = str(item.get("default", choices[0]))
+                if widget.field_value not in choices:
+                    raise ValueError(f"Default value for {item['name']} must be one of its choices.")
+            elif kind == "checkbox":
+                widget.field_value = "Off"
+            else:
+                widget.field_value = str(item.get("default", ""))[:4000]
+                widget.text_fontsize = max(6, min(24, float(item.get("font_size", 10))))
+            page.add_widget(widget)
+        rules_payload = json.dumps(
+            {"version": 1, "rules": rules, "calculations": calculations},
+            ensure_ascii=False, separators=(",", ":"),
+        ).encode("utf-8")
+        doc.embfile_add(
+            _RULES_ATTACHMENT, rules_payload,
+            filename=_RULES_ATTACHMENT,
+            desc="Quillora declarative form validation and calculation rules",
+        )
+        with atomic_output_path(destination) as temporary:
+            doc.save(temporary, garbage=4, deflate=True)
+    return {"path": destination, "field_count": len(fields),
+            "rule_count": len(rules), "calculation_count": len(calculations),
+            "note": "Rules are stored as data in the PDF. Quillora does not execute embedded PDF JavaScript."}
+
+
+def read_form_rules(source):
+    source = validate_input_file(source, suffixes=(".pdf",))
+    with fitz.open(source) as doc:
+        if _RULES_ATTACHMENT not in (doc.embfile_names() or []):
+            return {"rules": [], "calculations": []}
+        payload = json.loads(doc.embfile_get(_RULES_ATTACHMENT).decode("utf-8"))
+    if payload.get("version") != 1:
+        raise ValueError("This form rules version is not supported.")
+    return {"rules": payload.get("rules", []), "calculations": payload.get("calculations", [])}
+
+
+def validate_advanced_form(source, values):
+    rules = read_form_rules(source)
+    calculated = calculate_form_values(values, rules["calculations"])
+    validation = validate_form_values(calculated, rules["rules"])
+    return {
+        "valid": validation["valid"],
+        "values": calculated,
+        "errors": validation["errors"],
+        "rules_applied": len(rules["rules"]),
+        "calculations_applied": len(rules["calculations"]),
+    }
+
+
+def fill_advanced_form(source, output, values):
+    report = validate_advanced_form(source, values)
+    if not report["valid"]:
+        raise ValueError("Form validation failed: " + " ".join(report["errors"]))
+    from core.smart_tools import SmartPDF
+    result = SmartPDF.fill_form_fields(source, output, report["values"])
+    return {"result": result, "validation": report}
