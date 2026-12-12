@@ -113,7 +113,7 @@ class MainWindow(QMainWindow):
         self.nav = []
         nav = [
             ("fa6s.house", "Overview"), ("fa6s.file-pdf", "PDF Workspace"),
-            ("fa6s.screwdriver-wrench", "PDF Tools"), ("fa6s.scan", "OCR & Scanning"),
+            ("fa6s.screwdriver-wrench", "PDF Tools"), ("fa6s.camera", "OCR & Scanning"),
             ("fa6s.layer-group", "Batch Center"), ("fa6s.shield-halved", "Security"),
             ("fa6s.circle-question", "Help & FAQ")
         ]
@@ -468,7 +468,7 @@ class MainWindow(QMainWindow):
 
     def _select_page(self, row):
         if row >= 0 and self.current_pdf:
-            self.current_page = row
+            self.current_page = self.page_list.item(row).data(Qt.ItemDataRole.UserRole)
             self.render_current()
 
     def previous_page(self):
