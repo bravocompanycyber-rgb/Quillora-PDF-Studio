@@ -10,7 +10,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 | PDF to PNG and image to PDF | Implemented |
 | AES-256 password protection | Implemented |
 | Extract / insert page ranges, crop page boxes | Implemented |
-| Watermarks, page numbering, metadata and bookmarks | Implemented |
+| Watermarks, page numbering, metadata and bookmarks | Implemented |\n| Review annotations (highlight regions and sticky notes) | Implemented; coordinates are entered in PDF points and annotations are saved to a separate copy |
 | Permanent redaction of searchable text | Implemented with limitations; scanned-only text requires OCR and manual review |
 | Local Tesseract OCR and searchable PDF creation | Implemented; native Tesseract required |
 | Document health inspection | Implemented: encryption, page count, text availability, images, forms, file size and common warnings |
