@@ -1,0 +1,16 @@
+{
+  "fields": [
+    {"name": "applicant_name", "type": "text", "page": 1, "rect": [72, 120, 360, 148], "label": "Applicant full name", "font_size": 11},
+    {"name": "email", "type": "text", "page": 1, "rect": [72, 175, 360, 203], "label": "Email address", "font_size": 10},
+    {"name": "age", "type": "text", "page": 1, "rect": [72, 230, 160, 258], "label": "Age", "font_size": 10},
+    {"name": "course", "type": "choice", "page": 1, "rect": [72, 285, 360, 313], "label": "Course", "choices": ["Certificate", "Diploma", "Higher Diploma"], "default": "Certificate"},
+    {"name": "consent", "type": "checkbox", "page": 1, "rect": [72, 340, 92, 360], "label": "Applicant consent"}
+  ],
+  "rules": [
+    {"field": "applicant_name", "required": true, "min_length": 2, "max_length": 120},
+    {"field": "email", "required": true, "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"},
+    {"field": "age", "required": true, "minimum": 18, "maximum": 100},
+    {"field": "course", "required": true, "choices": ["Certificate", "Diploma", "Higher Diploma"]}
+  ],
+  "calculations": []
+}
