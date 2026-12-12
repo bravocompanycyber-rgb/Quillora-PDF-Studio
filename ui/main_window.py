@@ -103,6 +103,8 @@ class MainWindow(QMainWindow):
         self.current_pdf = None
         self.current_page = 0
         self.total_pages = 0
+        self._thumbnail_loaded = set()
+        self._thumbnail_pending = set()
         self._ids = itertools.count(1)
         self._callbacks = {}
         # Keep background work conservative on low-core machines.
@@ -479,6 +481,10 @@ class MainWindow(QMainWindow):
     def choose_folder(self, title="Choose output folder"):
         return QFileDialog.getExistingDirectory(self, title)
 
+    def _thumbnail_key(self, source, index):
+        stat = Path(source).stat()
+        return (str(Path(source).resolve()), stat.st_mtime_ns, stat.st_size, int(index))
+
     def open_pdf(self, path=None):
         path = path or self.choose_pdf("Open PDF")
         if not path:
@@ -493,33 +499,101 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Empty PDF", "This PDF contains no pages.")
             return
         self.current_pdf, self.total_pages, self.current_page = source, count, 0
+        self._thumbnail_loaded.clear()
+        self._thumbnail_pending.clear()
         record_document(source.name, source, "opened")
         self.page_list.clear()
         for index in range(count):
             item = QListWidgetItem(f"Page {index + 1}")
             item.setData(Qt.ItemDataRole.UserRole, index)
             self.page_list.addItem(item)
-        self.page_list.setCurrentRow(0)
         self.page_info.setText(f"{count} pages • {source.name}")
         self.show_page(1)
         self.refresh_recent()
         self.load_thumbnails(source, count)
+        self.page_list.setCurrentRow(0)
         self.render_current()
 
     def load_thumbnails(self, source, count):
-        limit = min(count, 80)
+        # Render a small initial window. Remaining thumbnails are generated only
+        # when a page is selected, avoiding a large memory spike on long PDFs.
+        indexes = list(range(min(count, 16)))
+        keys = []
+        for index in indexes:
+            try:
+                key = self._thumbnail_key(source, index)
+            except OSError:
+                continue
+            if key not in self._thumbnail_loaded and key not in self._thumbnail_pending:
+                keys.append((index, key))
+                self._thumbnail_pending.add(key)
+        if not keys:
+            return
+
         def build():
-            return [PDFEngine.render_page(source, i, zoom=0.25) for i in range(limit)]
-        def ready(images):
-            for i, data in enumerate(images):
-                if i >= self.page_list.count():
-                    break
+            rendered = []
+            for index, key in keys:
+                try:
+                    rendered.append((index, key, PDFEngine.render_page(source, index, zoom=0.20), None))
+                except Exception as exc:
+                    rendered.append((index, key, None, str(exc)))
+            return rendered
+
+        def ready(rendered):
+            for index, key, data, error in rendered:
+                self._thumbnail_pending.discard(key)
+                if error or data is None:
+                    continue
+                if self.current_pdf != source or index >= self.page_list.count():
+                    continue
+                try:
+                    if self._thumbnail_key(source, index) != key:
+                        continue
+                except OSError:
+                    continue
                 img = QImage.fromData(data)
                 if not img.isNull():
-                    self.page_list.item(i).setIcon(QIcon(QPixmap.fromImage(img)))
-            if count > limit:
-                self.statusBar().showMessage(f"Showing thumbnails for the first {limit} pages; all {count} pages remain available.", 7000)
-        self.run_job(build, ready, "Creating page thumbnails")
+                    self.page_list.item(index).setIcon(QIcon(QPixmap.fromImage(img)))
+                    self._thumbnail_loaded.add(key)
+            if count > len(indexes):
+                self.statusBar().showMessage(
+                    f"Thumbnails for the first {len(indexes)} pages are ready; others load when selected.",
+                    7000,
+                )
+        self.run_job(build, ready, "Creating initial page thumbnails")
+
+    def load_thumbnail(self, source, index):
+        try:
+            key = self._thumbnail_key(source, index)
+        except OSError:
+            return
+        if key in self._thumbnail_loaded or key in self._thumbnail_pending:
+            return
+        self._thumbnail_pending.add(key)
+
+        def build():
+            try:
+                return PDFEngine.render_page(source, index, zoom=0.20), None
+            except Exception as exc:
+                return None, str(exc)
+
+        def ready(result):
+            self._thumbnail_pending.discard(key)
+            data, error = result
+            if error or data is None or self.current_pdf != source:
+                return
+            try:
+                if self._thumbnail_key(source, index) != key:
+                    return
+            except OSError:
+                return
+            if not 0 <= index < self.page_list.count():
+                return
+            image = QImage.fromData(data)
+            if not image.isNull():
+                self.page_list.item(index).setIcon(QIcon(QPixmap.fromImage(image)))
+                self._thumbnail_loaded.add(key)
+        self.run_job(build, ready, f"Rendering thumbnail for page {index + 1}")
 
     def render_current(self):
         if not self.current_pdf:
@@ -541,6 +615,7 @@ class MainWindow(QMainWindow):
     def _select_page(self, row):
         if row >= 0 and self.current_pdf:
             self.current_page = self.page_list.item(row).data(Qt.ItemDataRole.UserRole)
+            self.load_thumbnail(self.current_pdf, self.current_page)
             self.render_current()
 
     def previous_page(self):
