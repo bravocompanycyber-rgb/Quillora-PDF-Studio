@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.config import APP_NAME, VERSION
+from core.advanced_pdf import AdvancedPDF
 from core.database import get_recent_documents, record_document, record_operation
 from core.ocr_engine import OCREngine
 from core.pdf_engine import PDFEngine
@@ -277,7 +278,13 @@ class MainWindow(QMainWindow):
             ("fa6s.file-pdf", "Images to PDF", "Create PDF from image files.", self.images_to_pdf),
             ("fa6s.file-lines", "Extract text", "Save selectable text as TXT.", self.extract_text),
             ("fa6s.trash-can", "Delete pages", "Remove selected pages from a copy.", self.delete_selected_pages),
-            ("fa6s.rotate-right", "Rotate page", "Save a rotated copy.", self.rotate_current_page)
+            ("fa6s.rotate-right", "Rotate page", "Save a rotated copy.", self.rotate_current_page),
+            ("fa6s.stamp", "Add watermark", "Place a visible text watermark on every page.", self.add_watermark),
+            ("fa6s.list-ol", "Page numbering", "Add page numbers to a new PDF copy.", self.add_page_numbers),
+            ("fa6s.user-secret", "Redact text", "Permanently remove matching searchable text.", self.redact_text),
+            ("fa6s.file-export", "Extract page range", "Create a PDF from selected page numbers.", self.extract_pages),
+            ("fa6s.file-import", "Insert another PDF", "Insert pages from another PDF.", self.insert_pages),
+            ("fa6s.circle-info", "View metadata", "Inspect the PDF document properties.", self.view_metadata)
         ]
         for i, (ico, title, desc, fn) in enumerate(cards):
             grid.addWidget(ActionCard(ico, title, desc, fn), i // 2, i % 2)
@@ -649,6 +656,104 @@ class MainWindow(QMainWindow):
                 f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
                 "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
         self.run_job(work, report, "Batch compressing")
+
+    def add_watermark(self):
+        source = self.choose_pdf("Select PDF to watermark")
+        if not source:
+            return
+        text, ok = QInputDialog.getText(self, "Watermark", "Watermark text:")
+        if not ok or not text.strip():
+            return
+        output = self.save_pdf("Save watermarked PDF")
+        if output:
+            self.run_job(lambda: AdvancedPDF.add_watermark(source, output, text.strip()),
+                         lambda result: self.done("Watermark added", result), "Adding watermark")
+
+    def add_page_numbers(self):
+        source = self.choose_pdf("Select PDF to number")
+        if not source:
+            return
+        output = self.save_pdf("Save numbered PDF")
+        if output:
+            self.run_job(lambda: AdvancedPDF.add_page_numbers(source, output),
+                         lambda result: self.done("Page numbers added", result), "Adding page numbers")
+
+    def redact_text(self):
+        source = self.choose_pdf("Select PDF for redaction")
+        if not source:
+            return
+        terms, ok = QInputDialog.getText(self, "Permanent redaction",
+            "Enter phrases to permanently remove (separate multiple phrases with |):")
+        if not ok or not terms.strip():
+            return
+        confirm = QMessageBox.warning(self, "Confirm permanent redaction",
+            "This removes matching searchable text and overlapping page content in the output copy. "
+            "It cannot be undone in that output. Keep the original and inspect the result.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel)
+        if confirm != QMessageBox.StandardButton.Ok:
+            return
+        output = self.save_pdf("Save redacted PDF")
+        if output:
+            phrases = [part.strip() for part in terms.split("|") if part.strip()]
+            self.run_job(lambda: AdvancedPDF.redact_text(source, output, phrases),
+                         lambda result: self.done("Redacted PDF saved — inspect it before sharing", result),
+                         "Applying permanent redactions")
+
+    def extract_pages(self):
+        source = self.choose_pdf("Select source PDF")
+        if not source:
+            return
+        spec, ok = QInputDialog.getText(self, "Extract pages",
+            "Page numbers (1-based), e.g. 1,3-5:")
+        if not ok or not spec.strip():
+            return
+        try:
+            selected = []
+            for part in spec.split(","):
+                part = part.strip()
+                if "-" in part:
+                    first, last = (int(v.strip()) for v in part.split("-", 1))
+                    if first < 1 or last < first:
+                        raise ValueError
+                    selected.extend(range(first - 1, last))
+                else:
+                    value = int(part)
+                    if value < 1:
+                        raise ValueError
+                    selected.append(value - 1)
+            if len(selected) != len(set(selected)):
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid page range", "Use a range such as 1,3-5 without duplicates.")
+            return
+        output = self.save_pdf("Save extracted pages")
+        if output:
+            self.run_job(lambda: AdvancedPDF.extract_pages(source, output, selected),
+                         lambda result: self.done("Pages extracted", result), "Extracting selected pages")
+
+    def insert_pages(self):
+        source = self.choose_pdf("Select destination PDF")
+        extra = self.choose_pdf("Select PDF to insert") if source else ""
+        if not source or not extra:
+            return
+        position, ok = QInputDialog.getInt(self, "Insert pages",
+            "Insert before page number (1 means first page):", 1, 1, 100000)
+        if not ok:
+            return
+        output = self.save_pdf("Save PDF with inserted pages")
+        if output:
+            self.run_job(lambda: AdvancedPDF.insert_pages(source, extra, output, position - 1),
+                         lambda result: self.done("Pages inserted", result), "Inserting pages")
+
+    def view_metadata(self):
+        source = self.choose_pdf("Select PDF")
+        if not source:
+            return
+        def show(metadata):
+            lines = [f"{key}: {value}" for key, value in metadata.items() if value]
+            QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
+        self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
 
     def refresh_recent(self):
         if not hasattr(self, "recent"):
