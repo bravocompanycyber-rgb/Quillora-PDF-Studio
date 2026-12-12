@@ -22,7 +22,14 @@ def test_temp_cleanup_removes_only_app_owned_temp_contents(tmp_path, monkeypatch
 def test_frozen_build_checks_only_bundled_resources(monkeypatch):
     monkeypatch.setattr(diagnostics.sys, "frozen", True, raising=False)
     monkeypatch.setattr(diagnostics.sys, "_MEIPASS", "/bundle", raising=False)
-    assert diagnostics._required_application_files() == ("assets/logo.ico", "docs/FAQ.md")
+    assert diagnostics._required_application_files() == (
+        "assets/logo.ico", "docs/FAQ.md",
+        "vendor/tesseract/tesseract.exe",
+        "vendor/ghostscript/bin/gswin64c.exe",
+        "vendor/libreoffice/program/soffice.exe",
+        "vendor/java/bin/java.exe",
+        "vendor/verapdf/bin/verapdf.bat",
+    )
     assert diagnostics._application_root() == Path("/bundle")
 
 
