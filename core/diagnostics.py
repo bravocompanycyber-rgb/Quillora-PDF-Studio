@@ -11,7 +11,7 @@ from pathlib import Path
 from core.config import DATA_DIR, DATABASE_PATH, LOG_DIR, OUTPUT_DIR, TEMP_DIR
 from core.database import initialize_database
 from core.logger import get_logger
-from core.bundled_tools import bundled_executable
+from core.bundled_tools import bundled_executable, configure_bundled_tools
 
 
 def _application_root() -> Path:
@@ -124,12 +124,16 @@ def repair_local_environment():
         repaired.append(str(path))
     cleanup = cleanup_application_temp()
     initialize_database()
+    tool_setup = configure_bundled_tools()
+    diagnostics = run_diagnostics()
     get_logger("quillora.diagnostics").info("Local environment self-repair completed.")
     return {
-        "success": not cleanup["failures"],
+        "success": not cleanup["failures"] and diagnostics["healthy"],
         "repaired": repaired,
         "temporary_items_removed": cleanup["removed"],
         "cleanup_failures": cleanup["failures"],
+        "bundled_tools": tool_setup,
+        "diagnostics": diagnostics,
         "storage": "No persistent document-history database is used.",
-        "message": "Application folders and privacy-safe database were verified. Only Quillora's own temporary files were cleaned; user documents were not touched.",
+        "message": "Quillora-owned folders, temporary files, tool paths and private local storage were checked. Only Quillora's own temporary files were cleaned; user documents were not touched.",
     }
