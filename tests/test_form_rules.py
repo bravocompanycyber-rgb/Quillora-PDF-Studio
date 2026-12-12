@@ -67,3 +67,53 @@ def test_pdfua_metadata_rejects_invalid_language_tag(tmp_path):
     doc.close()
     with pytest.raises(ValueError, match="BCP 47"):
         remediate_pdfua_metadata(source, output, "Title", "not a language")
+
+
+
+def make_tagged_table_pdf(path, include_header=True):
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "Example data table")
+    root = doc.get_new_xref()
+    table = doc.get_new_xref()
+    row = doc.get_new_xref()
+    cell = doc.get_new_xref()
+    figure = doc.get_new_xref()
+    children = [f"{row} 0 R"]
+    if include_header:
+        header = doc.get_new_xref()
+        doc.update_object(header, "<< /Type /StructElem /S /TH >>")
+        children.append(f"{header} 0 R")
+    doc.update_object(cell, "<< /Type /StructElem /S /TD >>")
+    children.append(f"{cell} 0 R")
+    doc.update_object(row, "<< /Type /StructElem /S /TR /K [" + " ".join(children[1:]) + "] >>")
+    doc.update_object(table, f"<< /Type /StructElem /S /Table /K [{row} 0 R] >>")
+    doc.update_object(figure, "<< /Type /StructElem /S /Figure >>")
+    doc.update_object(root, f"<< /Type /StructTreeRoot /K [{table} 0 R {figure} 0 R] >>")
+    doc.xref_set_key(doc.pdf_catalog(), "StructTreeRoot", f"{root} 0 R")
+    doc.save(path)
+    doc.close()
+
+
+def test_accessibility_preflight_reports_table_header_semantics_and_figure_alt(tmp_path):
+    from core.standards import accessibility_preflight
+
+    path = tmp_path / "tagged-table.pdf"
+    make_tagged_table_pdf(path, include_header=True)
+    report = accessibility_preflight(path)
+
+    assert report["structure_tags"]["Table"] == 1
+    assert report["structure_tags"]["TH"] == 1
+    assert report["structure_tags"]["TD"] == 1
+    assert any("semantic table" in item["issue"].lower() for item in report["findings"])
+    assert any("figure element" in item["issue"].lower() for item in report["findings"])
+
+
+def test_accessibility_preflight_flags_tables_without_header_cells(tmp_path):
+    from core.standards import accessibility_preflight
+
+    path = tmp_path / "missing-header.pdf"
+    make_tagged_table_pdf(path, include_header=False)
+    report = accessibility_preflight(path)
+
+    assert any("no th header cells" in item["issue"].lower() for item in report["findings"])
