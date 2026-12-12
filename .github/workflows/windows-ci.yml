@@ -54,8 +54,8 @@ jobs:
         if: matrix.python-version == '3.12'
         shell: pwsh
         run: |
-          $env:PATH = "$env:WINDIR\\System32;$env:WINDIR"
-          & "dist\\Quillora PDF Studio\\Quillora PDF Studio.exe" --self-test
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+          & "dist\Quillora PDF Studio\Quillora PDF Studio.exe" --self-test
           if ($LASTEXITCODE -ne 0) { throw "Portable application self-test failed." }
       - name: Upload self-contained Windows build
         if: matrix.python-version == '3.12'
