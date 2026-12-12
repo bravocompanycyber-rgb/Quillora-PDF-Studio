@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import itertools
 import logging
+import os
 from pathlib import Path
 
 import qtawesome as qta
 from PySide6.QtCore import Qt, QSize, QUrl
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
@@ -75,8 +77,15 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} | Bravo Company")
-        self.setMinimumSize(1080, 700)
-        self.resize(1450, 900)
+        screen = QGuiApplication.primaryScreen()
+        available = screen.availableGeometry() if screen else None
+        screen_width = available.width() if available else 1366
+        screen_height = available.height() if available else 768
+        min_width = min(980, max(720, screen_width - 40))
+        min_height = min(650, max(500, screen_height - 60))
+        self.setMinimumSize(min_width, min_height)
+        self.resize(min(1450, max(min_width, int(screen_width * 0.88))),
+                    min(900, max(min_height, int(screen_height * 0.88))))
         self.setStyleSheet(STYLE)
         self.setAcceptDrops(True)
         initialize_database()
@@ -85,7 +94,10 @@ class MainWindow(QMainWindow):
         self.total_pages = 0
         self._ids = itertools.count(1)
         self._callbacks = {}
-        self.runner = TaskRunner(self, max_threads=3)
+        # Keep background work conservative on low-core machines.
+        cpu_count = os.cpu_count() or 2
+        worker_count = max(1, min(4, cpu_count // 2))
+        self.runner = TaskRunner(self, max_threads=worker_count)
         self.runner.job_started.connect(lambda _: self.progress.show())
         self.runner.job_succeeded.connect(self._job_success)
         self.runner.job_failed.connect(self._job_error)
