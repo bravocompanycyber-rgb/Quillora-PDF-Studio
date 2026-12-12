@@ -6,10 +6,12 @@ fitz = collect_all("fitz")
 tess = collect_all("pytesseract")
 icons = collect_all("qtawesome")
 markdown = collect_all("markdown")
+pyhanko = collect_all("pyhanko")
+certvalidator = collect_all("pyhanko_certvalidator")
 
-datas = pyside[0] + fitz[0] + tess[0] + icons[0] + markdown[0] + [("assets", "assets"), ("docs", "docs")]
-binaries = pyside[1] + fitz[1] + tess[1] + icons[1] + markdown[1]
-hiddenimports = pyside[2] + fitz[2] + tess[2] + icons[2] + markdown[2]
+datas = pyside[0] + fitz[0] + tess[0] + icons[0] + markdown[0] + pyhanko[0] + certvalidator[0] + [("assets", "assets"), ("docs", "docs")]
+binaries = pyside[1] + fitz[1] + tess[1] + icons[1] + markdown[1] + pyhanko[1] + certvalidator[1]
+hiddenimports = pyside[2] + fitz[2] + tess[2] + icons[2] + markdown[2] + pyhanko[2] + certvalidator[2]
 
 a = Analysis(["main.py"], pathex=[], binaries=binaries, datas=datas,
              hiddenimports=hiddenimports, hookspath=[], hooksconfig={},
