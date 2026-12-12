@@ -886,7 +886,7 @@ class MainWindow(QMainWindow):
             if field["type"].lower() == "checkbox":
                 value, accepted = QInputDialog.getItem(self, "Checkbox value", field["name"], ["Checked", "Unchecked"], 0, False)
                 value = value == "Checked"
-            elif field["type"].lower() in ("combo", "list"):
+            elif field["type"].lower() in ("combo", "combobox", "list", "listbox"):
                 options = field["choices"]
                 if not options:
                     QMessageBox.warning(self, "No choices", "This choice field has no available options.")
