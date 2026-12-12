@@ -13,7 +13,6 @@ OUTPUT_DIR = Path.home() / "Documents" / "Quillora Output"
 LOG_DIR = DATA_DIR / "logs"
 TEMP_DIR = DATA_DIR / "temp"
 DATABASE_PATH = DATA_DIR / "quillora.db"
-LOG_PATH = LOG_DIR / "quillora.log"
 
-for directory in (ASSETS_DIR, DATA_DIR, OUTPUT_DIR, LOG_DIR, TEMP_DIR):
+for directory in (ASSETS_DIR, DATA_DIR, OUTPUT_DIR, TEMP_DIR):
     directory.mkdir(parents=True, exist_ok=True)
