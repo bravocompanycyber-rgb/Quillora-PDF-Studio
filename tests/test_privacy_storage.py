@@ -35,3 +35,12 @@ def test_document_and_operation_history_apis_do_not_persist(tmp_path, monkeypatc
         )}
         assert "documents" not in tables
         assert "processing_history" not in tables
+
+
+def test_application_logger_does_not_create_or_propagate_file_logs():
+    import logging
+    from core.logger import get_logger
+
+    logger = get_logger("quillora.privacy-test")
+    assert logger.propagate is False
+    assert all(isinstance(handler, logging.NullHandler) for handler in logger.handlers)
