@@ -1,14 +1,14 @@
-# Optional external tools and services
+# Native tools, source development and optional services
 
-Quillora's core PDF operations work locally after Python dependencies are installed. The following tools are optional and are needed only for the features listed.
+The portable Windows release bundles Tesseract OCR, Ghostscript, LibreOffice, Java and veraPDF in its application folder. End users do not need to install these tools separately. This guide applies mainly to source-code development and to optional services or user-provided credentials.
 
 | Tool or service | Needed for | Installation / setup |
 |---|---|---|
-| Tesseract OCR | OCR and searchable PDFs | Install the Windows build and language data. Restart Quillora after installation. |
-| LibreOffice | Word/Excel/PowerPoint/OpenDocument to PDF, PDF/UA candidate export from Writer documents | Install LibreOffice for Windows. Ensure soffice.exe is on PATH. |
-| Ghostscript | PDF/A-1b, PDF/A-2b and PDF/A-3b conversion | Install the Windows 64-bit build and ensure gswin64c.exe is on PATH. |
+| Tesseract OCR | OCR and searchable PDFs | Bundled in the portable release with English language data. Source developers may install a Windows build separately. |
+| LibreOffice | Word/Excel/PowerPoint/OpenDocument to PDF, PDF/UA candidate export from Writer documents | Bundled in the portable release. Source developers may install LibreOffice separately. |
+| Ghostscript | PDF/A-1b, PDF/A-2b and PDF/A-3b conversion | Bundled in the portable release. Source developers may install Ghostscript separately. |
 | ICC output profile | PDF/A conversion output intent | Select a valid ICC/ICM profile appropriate for the document and output workflow. Do not assume an arbitrary profile is suitable. |
-| veraPDF CLI | PDF/A and PDF/UA conformance validation | Install veraPDF CLI and ensure verapdf or its Windows launcher is on PATH. |
+| veraPDF CLI and Java runtime | PDF/A and PDF/UA conformance validation | Both are bundled in the portable release. Source developers may install veraPDF and a supported Java runtime separately. |
 | HTTPS WebDAV server and account | Remote document sharing and reviewer comment sidecars | Use a WebDAV service such as a self-hosted Nextcloud/ownCloud or another trusted provider. Create a dedicated account or app password. |
 | PKCS#12 certificate (.p12/.pfx) | Certificate-backed PDF signing | Obtain a certificate from an issuer appropriate to your intended use. Keep its password private and maintain the issuer's trust chain. |
 
@@ -35,7 +35,7 @@ The tagged-PDF/UA export action works from Word/Writer documents. Before exporti
 - Check reading order and form labels.
 - Run veraPDF on the exported PDF and complete a human accessibility review.
 
-The export requests tagged PDF and PDF/UA options from LibreOffice; it cannot infer missing meaning or guarantee compliance.
+The export requests tagged PDF and PDF/UA options from bundled LibreOffice; it cannot infer missing meaning or guarantee compliance.
 
 ## Licensing reminder
 
