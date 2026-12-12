@@ -6,10 +6,10 @@ New-Item -ItemType Directory -Force -Path $vendor | Out-Null
 
 # Build-time downloads only. The installed folders are copied into the portable
 # application; the end user's Windows installation is not modified.
-choco install tesseract -y --no-progress
-choco install ghostscript -y --no-progress
-choco install libreoffice-fresh -y --no-progress
-choco install temurin21jre -y --no-progress
+choco install tesseract --version=5.5.3.20260724 -y --no-progress
+choco install ghostscript --version=10.7.1 -y --no-progress
+choco install libreoffice-fresh --version=26.2.3 -y --no-progress
+choco install temurin21jre --version=21.0.12.1 -y --no-progress
 
 $tesseractSource = Join-Path $env:ProgramFiles "Tesseract-OCR"
 if (!(Test-Path (Join-Path $tesseractSource "tesseract.exe"))) {
@@ -45,7 +45,7 @@ $env:PATH = "$javaBin;$env:PATH"
 # Install veraPDF unattended into the vendor folder, selecting the CLI only.
 $veraZip = Join-Path $env:RUNNER_TEMP "verapdf-installer.zip"
 $veraExtract = Join-Path $env:RUNNER_TEMP "verapdf-installer"
-Invoke-WebRequest -Uri "https://downloads.verapdf.org/rel/verapdf-installer.zip" -OutFile $veraZip
+Invoke-WebRequest -Uri "https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.4-installer.zip" -OutFile $veraZip
 Expand-Archive -Path $veraZip -DestinationPath $veraExtract -Force
 $installer = Get-ChildItem $veraExtract -Recurse -Filter "vera-install.bat" | Select-Object -First 1
 if (!$installer) { throw "veraPDF installer script was not found in the downloaded package." }
