@@ -50,3 +50,15 @@ Open an issue in the Quillora PDF Studio GitHub repository. Include Windows vers
 ## Feature boundaries
 
 Quillora is designed to keep document processing local. Cloud collaboration, remote e-signature delivery, legally trusted certificate workflows, PDF JavaScript execution, PDF portfolio editing, advanced accessibility remediation and fidelity-guaranteed Office round-tripping require additional dedicated engineering and validation. Do not assume those functions are available unless they are explicitly listed as implemented in the current release notes.
+
+
+## Advanced tools
+
+**Can I add watermarks and page numbers?**
+Yes. The PDF Tools section can add a text watermark or page numbering to a new output copy.
+
+**Can I permanently redact information?**
+The current phrase-redaction tool searches selectable/searchable PDF text and applies PDF redaction annotations before saving the output. It is not an automatic redaction solution for image-only scans, handwriting, or text that OCR failed to recognize. Always inspect the output, try searching for the removed phrase, and keep the original in a secure location.
+
+**Can I edit metadata and bookmarks?**
+The engine supports reading/writing standard document metadata and setting a table of contents. The UI currently exposes metadata inspection; richer editing controls are planned.
