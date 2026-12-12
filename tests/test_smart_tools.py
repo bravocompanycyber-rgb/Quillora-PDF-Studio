@@ -247,3 +247,37 @@ def test_text_form_fill_enforces_field_maximum_length(tmp_path):
     with pytest.raises(ValueError, match="character field limit"):
         SmartPDF.fill_form_fields(tmp_path / "limited.pdf", filled, {"short": "12345"})
     assert not filled.exists()
+
+
+
+def test_repair_uses_ghostscript_fallback_when_primary_parser_fails(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    import core.smart_tools as smart_tools
+
+    source, output = tmp_path / "damaged.pdf", tmp_path / "recovered.pdf"
+    source.write_bytes(b"%PDF-1.7\\ncorrupt content")
+    original = source.read_bytes()
+    real_open = fitz.open
+
+    def guarded_open(path=None, *args, **kwargs):
+        if path is not None and Path(path) == source:
+            raise RuntimeError("primary parser cannot recover this file")
+        return real_open(path, *args, **kwargs)
+
+    def fake_ghostscript(command, **kwargs):
+        target = Path(next(arg.split("=", 1)[1] for arg in command if arg.startswith("-sOutputFile=")))
+        rebuilt = real_open()
+        rebuilt.new_page()
+        rebuilt.save(target)
+        rebuilt.close()
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(fitz, "open", guarded_open)
+    monkeypatch.setattr(smart_tools.shutil, "which", lambda name: "gswin64c.exe" if name == "gswin64c" else None)
+    monkeypatch.setattr(smart_tools.subprocess, "run", fake_ghostscript)
+
+    assert SmartPDF.repair(source, output) == output
+    assert source.read_bytes() == original
+    with real_open(output) as recovered:
+        assert len(recovered) == 1
