@@ -25,6 +25,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 | PDF/A conversion and validation | Partial: Ghostscript conversion to PDF/A-1b/2b/3b with an ICC output intent, followed by optional veraPDF validation; level A/U and level 4 conversion are not supported by this converter |
 | PDF/UA remediation | Partial: accessibility preflight flags title/language/outline/image-only pages and provides actions; semantic tagging, reading order, table semantics and meaningful alt text still require an accessible authoring workflow and human review |
 | PDF/A and PDF/UA conformance validation | Implemented through optional veraPDF CLI integration; a passing automated report is not a substitute for manual accessibility review |
+| Tagged PDF/UA export from Word/Writer | Implemented as a candidate export using LibreOffice tagged-PDF and PDF/UA options; source headings, language, table semantics and image alternatives must be authored correctly, then validate with veraPDF and human review |
 | Office documents to PDF | Implemented through optional LibreOffice for DOCX/DOC/ODT/RTF/PPTX/PPT/XLSX/XLS/ODS; LibreOffice must be installed |
 | PDF to editable Word | Implemented as text/image reconstruction to DOCX; columns, tables, fonts and exact page layout require review |
 | Remote shared workspace | Implemented WebDAV client with OS-keyring credentials, HTTPS-only transport, ETag conflict checks, downloads and shared review-comment sidecars; requires a WebDAV account/server |
