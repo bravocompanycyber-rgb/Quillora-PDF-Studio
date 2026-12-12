@@ -33,19 +33,22 @@ def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
         definition = temporary.with_suffix(".PDFA_def.ps")
         icc_literal = str(icc.resolve()).replace("\\", "/").replace("(", "\\(").replace(")", "\\)")
         definition.write_text(
+            "%!\n"
             f"/ICCProfile ({icc_literal}) def\n"
-            "/OutputConditionIdentifier (sRGB IEC61966-2.1) def\n"
-            "/Info (Converted by Quillora PDF Studio) def\n"
-            "/ICCProfile (ICCProfile) def\n"
             "[/_objdef {icc_PDFA} /type /stream /OBJ pdfmark\n"
             "{icc_PDFA} << /N 3 >> /PUT\n"
-            "{icc_PDFA} ICCProfile (r) file /PUT\n",
+            "{icc_PDFA} ICCProfile (r) file /PUT\n"
+            "[/_objdef {OutputIntent_PDFA} /type /dict /OBJ pdfmark\n"
+            "[{OutputIntent_PDFA} << /Type /OutputIntent /S /GTS_PDFA1 "
+            "/OutputConditionIdentifier (sRGB IEC61966-2.1) "
+            "/Info (sRGB IEC61966-2.1) /DestOutputProfile {icc_PDFA} >> /PUT\n"
+            "[{Catalog} << /OutputIntents [ {OutputIntent_PDFA} ] >> /PUT\n",
             encoding="ascii",
         )
         command = [
             executable, "-dPDFA=" + profile[0], "-dBATCH", "-dNOPAUSE",
             "-dNOOUTERSAVE", "-sDEVICE=pdfwrite", "-dPDFACompatibilityPolicy=1",
-            "-sColorConversionStrategy=RGB", "-dUseCIEColor",
+            "-sColorConversionStrategy=RGB", "-sProcessColorModel=DeviceRGB", "-dUseCIEColor",
             "-sOutputFile=" + str(temporary), str(definition), str(source),
         ]
         try:
