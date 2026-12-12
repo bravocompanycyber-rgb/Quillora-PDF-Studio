@@ -4,7 +4,11 @@
 
 Quillora PDF Studio is a Windows desktop application for viewing, organizing, converting, OCR-processing and protecting PDF documents. The 1.1 development line adds a modern workspace, background processing, safer output handling, first-run setup and automated Windows CI.
 
-## Requirements
+## Portable Windows release (recommended)
+
+The portable Windows package is built with the Python runtime and native utilities bundled inside its application folder. On a supported 64-bit Windows 10/11 computer, unzip the complete release folder and run `Quillora PDF Studio.exe`. Python, Tesseract, Ghostscript, LibreOffice, Java and veraPDF do not need to be installed separately. Keep the application folder together; do not move the executable out of it.
+
+## Source-development requirements
 
 - Windows 10 or Windows 11, 64-bit
 - Python 3.11 or 3.12, 64-bit, with the Python Launcher
@@ -20,7 +24,7 @@ Quillora PDF Studio is a Windows desktop application for viewing, organizing, co
 3. Double-click setup.bat once. It creates a local virtual environment, installs runtime packages and verifies required imports.
 4. Double-click start.bat whenever you want to launch Quillora.
 
-The runtime package list is in requirements.txt. Test and build tools are in requirements-dev.txt and are only needed by developers. Tesseract is a separate Windows application and is not installed by pip.
+The runtime package list is in requirements.txt. Test and build tools are in requirements-dev.txt and are only needed when developing from source. The portable release bundles the native tools used by OCR, Office conversion and standards validation.
 
 ## Run manually
 
@@ -49,10 +53,10 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - Smart lossless structural compression plus optional lossy embedded-image downsampling/recompression with measured size-change reports
 - Document health inspection, best-effort repair, selectable-text comparison and rendered visual comparison with difference images
 - Style-aware searchable-text replacement (approximate font/size/colour), embedded image resource replacement, AcroForm creation/filling and JSON-driven multi-field forms with safe validation/calculation rules
-- PDF-to-editable-DOCX reconstruction and Office/ODF-to-PDF conversion and tagged PDF/UA candidate export through optional LibreOffice
+- PDF-to-editable-DOCX reconstruction and Office/ODF-to-PDF conversion and tagged PDF/UA candidate export through bundled LibreOffice
 - Optional HTTPS WebDAV shared workspace with OS-keyring credentials, ETag-protected uploads, downloads and shared review comments
 - PKCS#12 certificate-backed PDF signing and signature integrity/trust verification
-- PDF/A-1b/2b/3b conversion through optional Ghostscript plus veraPDF validation; PDF/UA preflight, metadata repair and tagged PDF/UA candidate export from semantically structured Word/Writer files
+- PDF/A-1b/2b/3b conversion through bundled Ghostscript plus bundled veraPDF validation; PDF/UA preflight, metadata repair and tagged PDF/UA candidate export from semantically structured Word/Writer files
 - AES-256 password-protected PDF output
 - Local Tesseract image OCR and searchable-PDF creation
 - Background task execution for document rendering and processing
@@ -68,7 +72,7 @@ Quillora processes PDFs locally and does not upload documents or send telemetry.
 
 ## OCR dependency
 
-The lightweight PySide6-Essentials package supplies the Qt Widgets runtime without installing the optional Qt WebEngine stack. This reduces first-install download size. The Python package pytesseract calls the separate Tesseract OCR executable. Install Tesseract for Windows and the desired language data. Restart Quillora after installing it. OCR output should always be reviewed against the source scan.
+The lightweight PySide6-Essentials package supplies the Qt Widgets runtime without installing the optional Qt WebEngine stack. This reduces first-install download size. The portable release includes Tesseract and English language data. Source developers may install Tesseract separately for local development. OCR output should always be reviewed against the source scan.
 
 ## Third-party licensing checkpoint
 
