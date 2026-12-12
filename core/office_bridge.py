@@ -127,4 +127,4 @@ def office_to_pdf(source, output, timeout=180):
                 raise RuntimeError("The converted PDF failed structural verification.")
         with atomic_output_path(destination) as temporary:
             shutil.copyfile(generated, temporary)
-    return {"output": str(destination), "pages": len(fitz.open(destination))}
+    with fitz.open(destination) as final_pdf:\n        page_count = len(final_pdf)\n    return {"output": str(destination), "pages": page_count}
