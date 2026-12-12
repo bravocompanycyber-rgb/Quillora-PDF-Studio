@@ -1,6 +1,6 @@
 # Quillora PDF Studio runtime dependencies
 # Windows 10/11 x64; Python 3.11 or 3.12
-PySide6>=6.7,<7
+PySide6-Essentials>=6.7,<7
 PyMuPDF>=1.24,<2
 Pillow>=10.0
 pytesseract>=0.3.10
