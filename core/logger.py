@@ -12,6 +12,8 @@ def purge_legacy_logs():
     """Delete only old Quillora log files from the application-owned log folder."""
     removed = 0
     failures = []
+    if LOG_DIR.is_symlink():
+        return {"removed": 0, "failures": ["Refusing to follow a symbolic-link log directory."]}
     if LOG_DIR.is_dir():
         for path in LOG_DIR.glob("*.log*"):
             try:
