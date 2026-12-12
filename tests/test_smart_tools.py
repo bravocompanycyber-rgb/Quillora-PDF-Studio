@@ -198,3 +198,19 @@ def test_verapdf_batch_launcher_uses_windows_shell_command(tmp_path, monkeypatch
     assert captured["shell"] is True
     assert isinstance(captured["command"], str)
     assert "verapdf.bat" in captured["command"]
+
+
+
+def test_smart_compression_never_returns_a_larger_file_than_source(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "smart.pdf"
+    make_pdf(source, ("A short page", "Another short page"))
+    original = source.read_bytes()
+
+    result = SmartPDF.smart_compress(source, output, level="balanced", allow_lossy=True)
+
+    assert output.exists()
+    assert result["after_bytes"] <= result["before_bytes"]
+    assert source.read_bytes() == original
+    assert result["selected_profile"] in {"original", "lossless", "lossy-q85-d2400", "lossy-q75-d1800", "lossy-q65-d1400"}
+    with fitz.open(output) as check:
+        assert len(check) == 2
