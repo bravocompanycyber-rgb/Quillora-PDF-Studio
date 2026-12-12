@@ -35,14 +35,18 @@ def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
         definition.write_text(
             "%!\n"
             f"/ICCProfile ({icc_literal}) def\n"
+            "[ /Title (Quillora PDF/A conversion) /DOCINFO pdfmark\n"
             "[/_objdef {icc_PDFA} /type /stream /OBJ pdfmark\n"
-            "{icc_PDFA} << /N 3 >> /PUT\n"
-            "{icc_PDFA} ICCProfile (r) file /PUT\n"
+            "[{icc_PDFA} << /N 3 >> /PUT pdfmark\n"
+            "[{icc_PDFA} ICCProfile (r) file /PUT pdfmark\n"
             "[/_objdef {OutputIntent_PDFA} /type /dict /OBJ pdfmark\n"
-            "[{OutputIntent_PDFA} << /Type /OutputIntent /S /GTS_PDFA1 "
-            "/OutputConditionIdentifier (sRGB IEC61966-2.1) "
-            "/Info (sRGB IEC61966-2.1) /DestOutputProfile {icc_PDFA} >> /PUT\n"
-            "[{Catalog} << /OutputIntents [ {OutputIntent_PDFA} ] >> /PUT\n",
+            "[{OutputIntent_PDFA} <<\n"
+            "  /Type /OutputIntent\n"
+            "  /S /GTS_PDFA1\n"
+            "  /DestOutputProfile {icc_PDFA}\n"
+            "  /OutputConditionIdentifier (sRGB IEC61966-2.1)\n"
+            ">> /PUT pdfmark\n"
+            "[{Catalog} <</OutputIntents [ {OutputIntent_PDFA} ]>> /PUT pdfmark\n",
             encoding="ascii",
         )
         command = [
