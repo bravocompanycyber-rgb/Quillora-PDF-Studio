@@ -666,6 +666,8 @@ class SmartPDF:
                 )
                 environment["APPDATA"] = str(roaming)
                 environment["LOCALAPPDATA"] = str(local)
+                environment["USERPROFILE"] = str(profile_path)
+                environment["HOME"] = str(profile_path)
                 completed = subprocess.run(
                     command,
                     shell=(os.name == "nt" and str(executable).lower().endswith(".bat")),
