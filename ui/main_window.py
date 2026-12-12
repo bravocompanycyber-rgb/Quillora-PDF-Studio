@@ -242,7 +242,7 @@ class MainWindow(QMainWindow):
         self.dashboard_card(grid, 1, 1, "fa6s.images", "PDF to images", "Export pages as PNG files.", self.convert_pdf_images)
         self.dashboard_card(grid, 2, 0, "fa6s.stethoscope", "System self-check", "Detect missing dependencies and repair app-owned folders safely.", self.system_self_check)
         l.addLayout(grid)
-        l.addWidget(QLabel("Recent documents"))
+        l.addWidget(QLabel("Recent documents are not stored on this device"))
         self.recent = QListWidget()
         self.recent.setMaximumHeight(145)
         self.recent.itemDoubleClicked.connect(lambda item: self.open_pdf(item.data(Qt.ItemDataRole.UserRole)))
