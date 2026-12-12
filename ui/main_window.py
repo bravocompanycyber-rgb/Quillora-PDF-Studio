@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.config import APP_NAME, VERSION
+from core.bundled_tools import bundled_executable
 from core.advanced_pdf import AdvancedPDF
 from core.database import initialize_database, get_recent_documents, record_document, record_operation
 from core.ocr_engine import OCREngine
@@ -1107,20 +1108,44 @@ class MainWindow(QMainWindow):
         source = self.choose_pdf("Select PDF to convert to PDF/A")
         if not source:
             return
-        icc = QFileDialog.getOpenFileName(self, "Select RGB ICC colour profile", "", "ICC profiles (*.icc *.icm)")[0]
+        icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
+        if icc:
+            use_default = QMessageBox.question(
+                self, "PDF/A colour profile",
+                "Use Quillora's bundled sRGB ICC profile?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            ) == QMessageBox.StandardButton.Yes
+            if not use_default:
+                icc = QFileDialog.getOpenFileName(
+                    self, "Select RGB ICC colour profile", "",
+                    "ICC profiles (*.icc *.icm)"
+                )[0]
+        else:
+            icc = QFileDialog.getOpenFileName(
+                self, "Select RGB ICC colour profile", "",
+                "ICC profiles (*.icc *.icm)"
+            )[0]
         if not icc:
             return
-        profile, accepted = QInputDialog.getItem(self, "PDF/A conversion", "Target profile:", ["2b", "1b", "3b"], 0, False)
+        profile, accepted = QInputDialog.getItem(
+            self, "PDF/A conversion", "Target profile:", ["2b", "1b", "3b"], 0, False
+        )
         if not accepted:
             return
         output = self.save_pdf("Save PDF/A copy")
         if output:
             def show(result):
-                QMessageBox.information(self, "PDF/A conversion",
+                QMessageBox.information(
+                    self, "PDF/A conversion",
                     f"Created: {result['path']}\nTarget: {result['profile']}\n\n"
-                    "Conversion is not proof of conformance. Run the PDF/A validator and review any reported failures.")
-            self.run_job(lambda: convert_to_pdfa(source, output, icc, profile), show,
-                         "Converting PDF to archival format")
+                    "Conversion is not proof of conformance. Run the bundled PDF/A validator "
+                    "and review any reported failures."
+                )
+            self.run_job(
+                lambda: convert_to_pdfa(source, output, icc, profile), show,
+                "Converting PDF to archival format"
+            )
 
     def remediate_pdfua_metadata_ui(self):
         source = self.choose_pdf("Select PDF for metadata remediation")
