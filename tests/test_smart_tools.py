@@ -214,3 +214,36 @@ def test_smart_compression_never_returns_a_larger_file_than_source(tmp_path):
     assert result["selected_profile"] in {"original", "lossless", "lossy-q85-d2400", "lossy-q75-d1800", "lossy-q65-d1400"}
     with fitz.open(output) as check:
         assert len(check) == 2
+
+
+
+def test_form_creation_rejects_duplicate_names(tmp_path):
+    source, first, second = tmp_path / "source.pdf", tmp_path / "first.pdf", tmp_path / "second.pdf"
+    make_pdf(source)
+    SmartPDF.create_form_field(source, first, 1, "email", "text", 72, 100, 250, 125, "Email")
+    with pytest.raises(ValueError, match="already exists"):
+        SmartPDF.create_form_field(first, second, 1, "email", "text", 72, 140, 250, 165, "Email again")
+    assert not second.exists()
+
+
+def test_checkbox_fill_rejects_ambiguous_values(tmp_path):
+    source, blank, filled = tmp_path / "source.pdf", tmp_path / "blank.pdf", tmp_path / "filled.pdf"
+    make_pdf(source)
+    SmartPDF.create_form_field(source, blank, 1, "consent", "checkbox", 72, 100, 95, 123)
+    with pytest.raises(ValueError, match="clear checked/unchecked"):
+        SmartPDF.fill_form_fields(blank, filled, {"consent": "maybe"})
+    assert not filled.exists()
+
+
+def test_text_form_fill_enforces_field_maximum_length(tmp_path):
+    source, blank, filled = tmp_path / "source.pdf", tmp_path / "blank.pdf", tmp_path / "filled.pdf"
+    make_pdf(source)
+    SmartPDF.create_form_field(source, blank, 1, "short", "text", 72, 100, 250, 125)
+    with fitz.open(blank) as doc:
+        widget = next(doc[0].widgets())
+        widget.text_maxlen = 4
+        widget.update()
+        doc.save(tmp_path / "limited.pdf")
+    with pytest.raises(ValueError, match="character field limit"):
+        SmartPDF.fill_form_fields(tmp_path / "limited.pdf", filled, {"short": "12345"})
+    assert not filled.exists()
