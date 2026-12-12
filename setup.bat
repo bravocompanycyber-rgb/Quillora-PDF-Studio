@@ -3,11 +3,19 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 title Quillora PDF Studio - First Time Setup
 
+echo.
+echo  QUILLORA PDF STUDIO
+echo  BRAVO COMPANY
+echo  --------------------------------------------
+echo  Installing only the application runtime.
+echo  Developer and test packages are not required.
+echo.
+
 where py >nul 2>nul
 if errorlevel 1 (
   echo Python 3.11 or 3.12 64-bit is required.
   echo Install Python from https://www.python.org/downloads/windows/
-  echo Ensure the Python Launcher is selected during installation.
+  echo Enable the Python Launcher during installation.
   pause
   exit /b 1
 )
@@ -22,22 +30,23 @@ if not exist ".venv\Scripts\python.exe" (
   )
 )
 
-".venv\Scripts\python.exe" -m pip install --upgrade pip
+".venv\Scripts\python.exe" -m pip install --disable-pip-version-check --upgrade pip
 if errorlevel 1 goto failed
-".venv\Scripts\python.exe" -m pip install -r requirements.txt
+".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt
 if errorlevel 1 goto failed
-".venv\Scripts\python.exe" -m pip install -r requirements-dev.txt
-if errorlevel 1 goto failed
-".venv\Scripts\python.exe" -m pytest tests -v
+
+".venv\Scripts\python.exe" -c "import fitz, PIL, pytesseract, qtawesome; from PySide6.QtWidgets import QApplication; print('Runtime libraries verified.')"
 if errorlevel 1 goto failed
 
 echo.
-echo Setup and tests completed successfully.
+echo Setup completed successfully.
+echo Tesseract OCR is optional and must be installed separately.
 echo Use start.bat to launch Quillora.
 pause
 exit /b 0
 
 :failed
-echo Setup failed. Review the error above before continuing.
+echo.
+echo Setup failed. Review the error above and check your internet connection.
 pause
 exit /b 1
