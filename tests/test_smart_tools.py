@@ -143,7 +143,7 @@ def test_diagnostics_report_runtime_and_database():
     report = run_diagnostics()
     names = {item["name"] for item in report["checks"]}
     assert "Python runtime" in names
-    assert "Local database" in names
+    assert "Privacy-safe local storage" in names
     assert isinstance(report["healthy"], bool)
 
 
