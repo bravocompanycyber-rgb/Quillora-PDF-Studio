@@ -30,7 +30,8 @@ def test_add_note_creates_text_annotation(tmp_path):
     make_pdf(source)
     add_note(source, output, 0, (80, 150), "Check this paragraph.")
     with fitz.open(output) as doc:
-        annotations = list(doc[0].annots())
+        page = doc[0]
+        annotations = list(page.annots())
         assert len(annotations) == 1
         assert annotations[0].info["content"] == "Check this paragraph."
 
