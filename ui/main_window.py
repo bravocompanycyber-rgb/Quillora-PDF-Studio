@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 from core.config import APP_NAME, VERSION
 from core.advanced_pdf import AdvancedPDF
-from core.database import get_recent_documents, record_document, record_operation
+from core.database import initialize_database, get_recent_documents, record_document, record_operation
 from core.ocr_engine import OCREngine
 from core.pdf_engine import PDFEngine
 from core.workers import TaskRunner
@@ -78,6 +78,7 @@ class MainWindow(QMainWindow):
         self.resize(1450, 900)
         self.setStyleSheet(STYLE)
         self.setAcceptDrops(True)
+        initialize_database()
         self.current_pdf = None
         self.current_page = 0
         self.total_pages = 0
