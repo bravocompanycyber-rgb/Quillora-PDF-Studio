@@ -3,7 +3,7 @@
 ## Getting started
 
 **How do I install Quillora on another Windows computer?**
-Install 64-bit Python 3.11 or 3.12 and the Python Launcher. Copy or clone the repository, then double-click `setup.bat` once. It creates an isolated `.venv`, installs every Python dependency listed in the requirements files, and runs the tests. After setup, double-click `start.bat`.
+Install 64-bit Python 3.11 or 3.12 and the Python Launcher. Copy or clone the repository, then double-click `setup.bat` once. It creates an isolated `.venv`, installs runtime packages and verifies required imports. Developer tests are run separately by CI. After setup, double-click `start.bat`.
 
 **Does Quillora require an internet connection?**
 The application processes documents locally. Internet is needed for first-time dependency installation and for optional online resources. Once dependencies are installed, core PDF operations run offline.
@@ -72,3 +72,16 @@ Yes. Image compression is a separate lossy operation. It can reduce image resolu
 
 **Can I fill an existing PDF form?**
 The Fill PDF Form tool lists interactive AcroForm fields and lets you update a selected field in a separate output copy. It does not execute embedded PDF JavaScript or support every proprietary form type.
+
+
+**Can Quillora compare two PDFs visually?**
+Yes. Visual comparison renders corresponding pages and saves PNG difference overlays. Font rendering and antialiasing can create small differences, so review the images.
+
+**Can I reduce the size of images inside a PDF?**
+Yes. Image compression is a separate lossy operation that can reduce image resolution and JPEG quality. The original is preserved; review the output for legibility. Images with transparency masks may be skipped.
+
+**Can I fill an existing PDF form?**
+The Fill PDF Form tool lists interactive AcroForm fields and lets you update a selected field in a separate output copy. It does not execute embedded PDF JavaScript or support every proprietary form type.
+
+**What does System Self-check do?**
+It checks the Python runtime, required libraries, app folders, database and project files. It also detects optional Tesseract OCR. Its repair action recreates app-owned folders and verifies the SQLite schema without deleting documents, settings or output files.

@@ -15,10 +15,10 @@ Quillora PDF Studio is a Windows desktop application for viewing, organizing, co
 
 1. Install 64-bit Python 3.11 or 3.12 from https://www.python.org/downloads/windows/. Enable the Python Launcher.
 2. Download or clone this repository.
-3. Double-click setup.bat once. It creates a local virtual environment, installs the Python requirements and runs the test suite.
+3. Double-click setup.bat once. It creates a local virtual environment, installs runtime packages and verifies required imports.
 4. Double-click start.bat whenever you want to launch Quillora.
 
-The runtime package list is in requirements.txt. Test and build tools are in requirements-dev.txt. Tesseract is a separate Windows application and is not installed by pip.
+The runtime package list is in requirements.txt. Test and build tools are in requirements-dev.txt and are only needed by developers. Tesseract is a separate Windows application and is not installed by pip.
 
 ## Run manually
 
