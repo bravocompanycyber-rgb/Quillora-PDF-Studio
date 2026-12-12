@@ -13,26 +13,27 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Watermarks, page numbering, metadata and bookmarks | Implemented |
 | Review annotations (highlight regions and sticky notes) | Implemented; coordinates are entered in PDF points and annotations are saved to a separate copy |
 | Permanent redaction of searchable text | Implemented with limitations; scanned-only text requires OCR and manual review |
-| Local Tesseract OCR and searchable PDF creation | Implemented; native Tesseract required |
+| Local Tesseract OCR and searchable PDF creation | Implemented; bundled in portable Windows release, source development may provide native Tesseract |
 | Document health inspection | Implemented: encryption, page count, text availability, images, forms, file size and common warnings |
-| Safe repair attempt | Implemented: rewrites a separate copy and verifies that it reopens; cannot recover every damaged file |
+| Safe repair attempt | Implemented as best-effort two-engine recovery: PyMuPDF rewrite with bundled Ghostscript fallback; verifies output and preserves source; cannot recover every damaged file |
 | PDF text comparison | Implemented: page-by-page selectable-text diff; not pixel/layout comparison |
-| Basic searchable-text replacement | Implemented as redaction plus standard-font insertion; not typographic/in-place editing and may alter layout |
-| Basic AcroForm creation and filling | Implemented for text, checkbox and choice fields; existing fields can be inspected and filled by name; geometry currently entered in PDF points |
+| Basic searchable-text replacement | Partial: redaction plus embedded-font reuse when possible, with style approximation and overflow fitting; not pixel-perfect and may alter layout |
+| Basic AcroForm creation and filling | Implemented for text, checkbox and choice fields with duplicate-name, checkbox and max-length validation plus saved-value verification; geometry currently entered in PDF points |
 | Layout-aware text and image editing | Partial: embedded font reuse is attempted for searchable-text replacement with style/size/colour approximation and overflow fitting; per-placement image replacement removes the selected image paint operation from the output and preserves other placements; complex-font/layout fidelity still needs review |
 | Advanced form authoring and rules | Implemented: JSON-driven multi-field AcroForms, embedded declarative validation rules and safe numeric calculations; arbitrary PDF JavaScript is intentionally not executed |
 | Digital certificate signing and signature validation | Implemented with PKCS#12 certificates and pyHanko; cryptographic integrity is reported separately from trust against user-supplied CA roots; needs real certificate and Windows integration testing |
 | PDF/A conversion and validation | Partial: Ghostscript conversion to PDF/A-1b/2b/3b with an ICC output intent, followed by optional veraPDF validation; level A/U and level 4 conversion are not supported by this converter |
-| PDF/UA remediation | Partial: accessibility preflight flags title/language/outline/image-only pages and provides actions; semantic tagging, reading order, table semantics and meaningful alt text still require an accessible authoring workflow and human review |
-| PDF/A and PDF/UA conformance validation | Implemented through optional veraPDF CLI integration; a passing automated report is not a substitute for manual accessibility review |
+| PDF/UA remediation | Partial: preflight checks title/language/outline, Table/TR/TH/TD structure, missing Figure alt text and unlabeled form fields; title/language metadata can be fixed, but semantic tag editing, associations and reading order still require accessible authoring and human review |
+| PDF/A and PDF/UA conformance validation | Implemented through bundled veraPDF and Java in portable release; source builds may provide them on PATH; a passing automated report is not a substitute for manual accessibility review |
+| Portable Windows runtime and native toolchain | Build pipeline bundles the Python runtime plus Tesseract, Ghostscript, LibreOffice, Java and veraPDF; clean-machine integration testing is still required |
 | Tagged PDF/UA export from Word/Writer | Implemented as a candidate export using LibreOffice tagged-PDF and PDF/UA options; source headings, language, table semantics and image alternatives must be authored correctly, then validate with veraPDF and human review |
 | Office documents to PDF | Implemented through optional LibreOffice for DOCX/DOC/ODT/RTF/PPTX/PPT/XLSX/XLS/ODS; LibreOffice must be installed |
 | PDF to editable Word | Implemented as text/image reconstruction to DOCX; columns, tables, fonts and exact page layout require review |
 | Remote shared workspace | Implemented WebDAV client with OS-keyring credentials, HTTPS-only transport, ETag conflict checks, downloads and shared review-comment sidecars; requires a WebDAV account/server |
 | Cloud real-time co-editing | Not implemented: no live simultaneous editing, hosted identity/permissions service or conflict-free collaborative editor |
 | Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
-| Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; skips soft-mask images and reports processed/skipped counts; review quality |
-| Batch jobs with per-file reports and cancellation | Implemented for batch PDF-to-image conversion and compression; cancellation stops before the next file and preserves completed outputs |
+| Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; smart compression compares verified lossless and optional lossy candidates and selects the smallest; skips soft-mask images and reports processed/skipped counts; review quality |
+| Batch jobs with per-file reports and cancellation | Implemented for batch PDF-to-image conversion and smart compression; cancellation stops before the next file and preserves completed outputs |
 | Automatic recovery from unreadable/corrupt PDFs | Best-effort only; no tool can guarantee recovery of every damaged file |
 | Office document round-trip editing | Partial: Office-to-PDF and PDF-to-DOCX are available; fidelity-guaranteed PDF-to-Office round trips are not |
 | Real-time cloud co-editing and hosted e-sign workflows | Not implemented; WebDAV sharing and review-comment sidecars are available, but there is no live co-authoring or hosted identity service |
@@ -44,12 +45,12 @@ This matrix distinguishes implemented features from partial workflows and planne
 - Smart structural compression is lossless. Separate image compression is lossy and may reduce image clarity; images with transparency masks are skipped. Some PDFs are already optimized and may not shrink.
 - Text comparison only sees selectable text. It does not compare visual appearance, scanned text, images, handwriting or layout.
 - Style-aware text replacement covers the old searchable text area and approximates the source style. Original embedded fonts, kerning, text shaping and line wrapping are not guaranteed; review every edited page.
-- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together. Per-placement visual replacement is also available; it overlays a white cover and does not securely erase the original image bytes.
+- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together. Per-placement replacement removes the selected image painting operation from the output before inserting the replacement; other placements sharing the image remain. The source PDF is never modified.
 - Advanced form rules are stored as JSON in a PDF attachment. Quillora deliberately does not execute arbitrary PDF JavaScript. Supported operations include required/format/length/range/choice checks and sum/subtract/multiply/divide calculations.
 - Certificate signatures are cryptographic signatures, not a drawn signature. A mathematically intact signature can still be untrusted; configure trusted CA roots separately. Any post-signing modification may invalidate the signature.
 - Ghostscript conversion only targets PDF/A conformance level B for versions 1–3. Run veraPDF against the output; metadata alone is not proof of conformance.
-- PDF/UA remediation cannot be reliably automated from visual appearance alone. Correct semantic structure, language, reading order, table headers, form labels and image alternatives require human review.
-- PDF/A and PDF/UA validation uses veraPDF when separately installed. Validation is not conversion; PDF/UA automated checks do not replace human accessibility review.
+- PDF/UA remediation cannot be reliably automated from visual appearance alone. Preflight now inspects semantic Table/TR/TH/TD tags, Figure alternative text and form labels, but correct header associations, reading order, semantic structure and image meaning still require human review.
+- PDF/A and PDF/UA validation uses bundled veraPDF/Java in the portable release. Validation is not conversion; PDF/UA automated checks do not replace human accessibility review.
 
 ## Licensing and release readiness
 
