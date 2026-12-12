@@ -826,24 +826,36 @@ class MainWindow(QMainWindow):
         if not source:
             return
         level, ok = QInputDialog.getItem(
-            self, "Smart compression", "Lossless optimization level:",
+            self, "Smart compression", "Structural optimization:",
             ["balanced", "maximum", "fast"], 0, False
         )
         if not ok:
             return
-        output = self.save_pdf("Save compressed copy")
+        mode, ok = QInputDialog.getItem(
+            self, "Image optimization", "How should images be handled?",
+            ["Lossless only", "Smart size reduction (may reduce image quality)"], 0, False
+        )
+        if not ok:
+            return
+        allow_lossy = mode.startswith("Smart")
+        output = self.save_pdf("Save optimized PDF copy")
         if not output:
             return
         def show(result):
             message = (
                 f"Original: {result['before_bytes']:,} bytes\n"
                 f"Output: {result['after_bytes']:,} bytes\n"
-                f"Reduction: {result['reduction_percent']:.2f}%\n\n{result['message']}"
+                f"Reduction: {result['reduction_percent']:.2f}%\n"
+                f"Selected: {result['selected_profile']}\n"
+                f"Lossy image changes: {'Yes' if result['lossy'] else 'No'}\n\n"
+                f"{result['message']}"
             )
-            QMessageBox.information(self, "Compression report", message)
+            QMessageBox.information(self, "Smart compression report", message)
             self.refresh_recent()
-        self.run_job(lambda: SmartPDF.compress(source, output, level), show,
-                     "Optimizing PDF structure")
+        self.run_job(
+            lambda: SmartPDF.smart_compress(source, output, level, allow_lossy),
+            show, "Finding the smallest verified PDF output"
+        )
 
     def compare_documents(self):
         first = self.choose_pdf("Select first PDF")
