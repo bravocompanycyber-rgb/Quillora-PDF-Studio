@@ -42,3 +42,28 @@ def test_accessibility_preflight_is_not_compliance_claim(tmp_path):
     report = accessibility_preflight(path)
     assert report["automated_compliance_claim"] is False
     assert any("title" in item["issue"].lower() for item in report["findings"])
+
+
+def test_pdfua_metadata_remediation_sets_title_and_catalog_language(tmp_path):
+    from core.standards import remediate_pdfua_metadata
+    source, output = tmp_path / "source.pdf", tmp_path / "remediated.pdf"
+    doc = fitz.open()
+    doc.new_page()
+    doc.save(source)
+    doc.close()
+    result = remediate_pdfua_metadata(source, output, "Accessible document", "en-US")
+    assert result["title"] == "Accessible document"
+    with fitz.open(output) as check:
+        assert check.metadata["title"] == "Accessible document"
+        assert check.xref_get_key(check.pdf_catalog(), "Lang") == ("string", "(en-US)")
+
+
+def test_pdfua_metadata_rejects_invalid_language_tag(tmp_path):
+    from core.standards import remediate_pdfua_metadata
+    source, output = tmp_path / "source.pdf", tmp_path / "out.pdf"
+    doc = fitz.open()
+    doc.new_page()
+    doc.save(source)
+    doc.close()
+    with pytest.raises(ValueError, match="BCP 47"):
+        remediate_pdfua_metadata(source, output, "Title", "not a language")
