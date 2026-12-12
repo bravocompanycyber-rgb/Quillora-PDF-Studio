@@ -1,0 +1,130 @@
+"""Optional Office document bridge using python-docx and LibreOffice.
+
+PDF-to-DOCX is an editable text/image reconstruction, not a pixel-identical
+conversion. DOCX/ODT/RTF/PowerPoint/Excel to PDF is delegated to LibreOffice.
+All outputs are written atomically and source files are never overwritten.
+"""
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+import fitz
+
+from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+
+
+OFFICE_INPUTS = (".docx", ".doc", ".odt", ".rtf", ".pptx", ".ppt", ".xlsx", ".xls", ".ods")
+
+
+def libreoffice_status() -> str | None:
+    """Return a usable LibreOffice executable, if installed."""
+    return shutil.which("soffice") or shutil.which("soffice.exe") or shutil.which("libreoffice")
+
+
+def pdf_to_docx(source, output):
+    """Reconstruct editable DOCX paragraphs and images from a PDF.
+
+    Text order follows PyMuPDF's block order. Original typography, columns,
+    tables, vector artwork and precise positioning cannot be guaranteed.
+    """
+    source = validate_input_file(source, suffixes=(".pdf",))
+    destination = validate_destination(source, output)
+    if destination.suffix.lower() != ".docx":
+        raise ValueError("The output filename must end in .docx.")
+    try:
+        from docx import Document
+        from docx.shared import Inches, Pt
+    except ImportError as exc:
+        raise RuntimeError("Install the python-docx package to export editable DOCX files.") from exc
+
+    docx = Document()
+    docx.core_properties.title = source.stem
+    page_count = 0
+    text_blocks = 0
+    images = 0
+    with fitz.open(source) as pdf:
+        if pdf.needs_pass:
+            raise ValueError("Unlock the PDF before exporting it to DOCX.")
+        for page_index, page in enumerate(pdf):
+            if page_index:
+                docx.add_page_break()
+            page_count += 1
+            data = page.get_text("dict", sort=True)
+            for block in data.get("blocks", []):
+                if block.get("type") == 1 and block.get("image"):
+                    try:
+                        paragraph = docx.add_paragraph()
+                        paragraph.alignment = 1
+                        paragraph.add_run().add_picture(
+                            BytesIO(block["image"]), width=Inches(5.8)
+                        )
+                        images += 1
+                    except Exception:
+                        continue
+                elif block.get("type") == 0:
+                    lines = []
+                    sizes = []
+                    for line in block.get("lines", []):
+                        value = "".join(span.get("text", "") for span in line.get("spans", []))
+                        if value.strip():
+                            lines.append(value)
+                            sizes.extend(float(span.get("size", 10)) for span in line.get("spans", []) if span.get("text", "").strip())
+                    if lines:
+                        paragraph = docx.add_paragraph()
+                        paragraph.paragraph_format.space_after = Pt(2)
+                        run = paragraph.add_run("\n".join(lines))
+                        run.font.name = "Arial"
+                        if sizes:
+                            run.font.size = Pt(max(6, min(36, sum(sizes) / len(sizes))))
+                        text_blocks += 1
+
+    with atomic_output_path(destination) as temporary:
+        docx.save(str(temporary))
+    return {
+        "output": str(destination), "pages": page_count,
+        "text_blocks": text_blocks, "images": images,
+        "note": "Editable reconstruction; review columns, tables, fonts and page layout.",
+    }
+
+
+def office_to_pdf(source, output, timeout=180):
+    """Convert a supported Office file to PDF with an isolated LibreOffice profile."""
+    source = validate_input_file(source, suffixes=OFFICE_INPUTS)
+    destination = validate_destination(source, output)
+    if destination.suffix.lower() != ".pdf":
+        raise ValueError("The output filename must end in .pdf.")
+    executable = libreoffice_status()
+    if not executable:
+        raise FileNotFoundError(
+            "LibreOffice was not found. Install LibreOffice and ensure soffice is on PATH."
+        )
+    with tempfile.TemporaryDirectory(prefix="quillora-office-") as work:
+        workdir = Path(work)
+        profile = (workdir / "profile").as_uri()
+        command = [
+            executable, "--headless", "--nologo", "--nodefault", "--nolockcheck",
+            f"-env:UserInstallation={profile}", "--convert-to", "pdf",
+            "--outdir", str(workdir), str(source),
+        ]
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=max(10, int(timeout)),
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TimeoutError("Office conversion exceeded the time limit.") from exc
+        generated = workdir / f"{source.stem}.pdf"
+        if result.returncode != 0 or not generated.is_file() or generated.stat().st_size == 0:
+            detail = (result.stderr or result.stdout or "No conversion details were returned.").strip()
+            raise RuntimeError(f"LibreOffice could not convert this document: {detail[:1200]}")
+        # Re-open the generated PDF before committing it to the requested destination.
+        with fitz.open(generated) as check:
+            if check.is_repaired or len(check) == 0:
+                raise RuntimeError("The converted PDF failed structural verification.")
+        with atomic_output_path(destination) as temporary:
+            shutil.copyfile(generated, temporary)
+    return {"output": str(destination), "pages": len(fitz.open(destination))}
