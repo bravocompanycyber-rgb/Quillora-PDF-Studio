@@ -29,7 +29,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 echo [SETUP] Checking required libraries...
-".venv\Scripts\python.exe" -c "import fitz, PIL, pytesseract, qtawesome; from PySide6.QtWidgets import QApplication" >nul 2>nul
+".venv\Scripts\python.exe" -c "import fitz, PIL, pytesseract, qtawesome, docx, requests, keyring, pyhanko; from PySide6.QtWidgets import QApplication" >nul 2>nul
 if errorlevel 1 (
     echo [SETUP] Installing missing runtime libraries...
     ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check --upgrade pip
