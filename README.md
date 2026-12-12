@@ -15,7 +15,7 @@ The portable Windows package is built with the Python runtime and native utiliti
 - Internet connection for first-time package installation
 - Bundled LibreOffice in the portable release for Office conversion and tagged PDF/UA candidate export
 - An HTTPS WebDAV server/account (optional) for remote sharing and review comments
-- Tesseract OCR for OCR features (optional native dependency, installed separately)
+- Tesseract OCR is bundled in the portable release; source developers may install it separately
 
 ## Install on a new computer
 
