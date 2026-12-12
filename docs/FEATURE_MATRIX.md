@@ -33,8 +33,8 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; skips soft-mask images and reports processed/skipped counts; review quality |
 | Batch jobs with per-file reports and cancellation | Partial; batch conversion and compression are available |
 | Automatic recovery from unreadable/corrupt PDFs | Best-effort only; no tool can guarantee recovery of every damaged file |
-| Office document round-trip editing | Planned; faithful layout requires a dedicated conversion backend |
-| Cloud collaboration and hosted e-sign workflows | Not included in the offline core |
+| Office document round-trip editing | Partial: Office-to-PDF and PDF-to-DOCX are available; fidelity-guaranteed PDF-to-Office round trips are not |
+| Real-time cloud co-editing and hosted e-sign workflows | Not implemented; WebDAV sharing and review-comment sidecars are available, but there is no live co-authoring or hosted identity service |
 
 ## Smart maintenance principles
 
@@ -43,7 +43,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 - Smart structural compression is lossless. Separate image compression is lossy and may reduce image clarity; images with transparency masks are skipped. Some PDFs are already optimized and may not shrink.
 - Text comparison only sees selectable text. It does not compare visual appearance, scanned text, images, handwriting or layout.
 - Style-aware text replacement covers the old searchable text area and approximates the source style. Original embedded fonts, kerning, text shaping and line wrapping are not guaranteed; review every edited page.
-- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together; aspect ratio and crop may need review.
+- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together. Per-placement visual replacement is also available; it overlays a white cover and does not securely erase the original image bytes.
 - Advanced form rules are stored as JSON in a PDF attachment. Quillora deliberately does not execute arbitrary PDF JavaScript. Supported operations include required/format/length/range/choice checks and sum/subtract/multiply/divide calculations.
 - Certificate signatures are cryptographic signatures, not a drawn signature. A mathematically intact signature can still be untrusted; configure trusted CA roots separately. Any post-signing modification may invalidate the signature.
 - Ghostscript conversion only targets PDF/A conformance level B for versions 1–3. Run veraPDF against the output; metadata alone is not proof of conformance.
@@ -53,3 +53,5 @@ This matrix distinguishes implemented features from partial workflows and planne
 ## Licensing and release readiness
 
 PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercial distribution must resolve that license or replace the dependency. Review `docs/THIRD_PARTY_NOTICES.md` before publishing binaries. Certificate signing, Ghostscript conversion and veraPDF validation require Windows integration testing with real certificates, ICC profiles and representative PDFs before commercial release.
+
+- WebDAV sharing requires an HTTPS server, an account, server support for WebDAV methods and ETags, and a working OS credential store. Conditional uploads detect concurrent changes; they do not merge simultaneous edits.
