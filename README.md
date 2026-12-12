@@ -46,7 +46,9 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - PDF-to-PNG and image-to-PDF conversion
 - Smart lossless structural compression plus optional lossy embedded-image downsampling/recompression with measured size-change reports
 - Document health inspection, best-effort repair, selectable-text comparison and rendered visual comparison with difference images
-- Basic searchable-text replacement, AcroForm text/checkbox/choice field creation and existing form filling
+- Style-aware searchable-text replacement (approximate font/size/colour), embedded image resource replacement, AcroForm creation/filling and JSON-driven multi-field forms with safe validation/calculation rules
+- PKCS#12 certificate-backed PDF signing and signature integrity/trust verification
+- PDF/A-1b/2b/3b conversion through optional Ghostscript plus veraPDF validation; PDF/UA accessibility preflight and remediation checklist
 - AES-256 password-protected PDF output
 - Local Tesseract image OCR and searchable-PDF creation
 - Background task execution for document rendering and processing
@@ -74,4 +76,4 @@ No application can honestly be guaranteed crash-proof. Quillora uses background 
 
 ## Feature roadmap
 
-Full layout-preserving text/image editing, advanced form design and scripting, certificate-backed digital signatures, PDF/A and PDF/UA conversion and conformance validation, accessibility remediation, Office round-trip conversion and cloud collaboration are not represented as complete until implemented and validated. Current searchable-text replacement is a basic redaction-and-insertion workflow, not in-place typography editing; current comparison checks selectable text only. See the feature matrix.
+Quillora now includes certificate signing and signature inspection, JSON-driven advanced form authoring with safe declarative rules, style-aware text replacement and embedded image-resource replacement, and PDF/A conversion for conformance level B. These are not a claim of pixel-perfect editing or automatic PDF/UA compliance: font embedding/kerning may change, shared image resources are replaced together, PDF/UA semantic tagging and reading order require human remediation, and every PDF/A output must be validated with veraPDF. Ghostscript, an ICC profile and veraPDF are separate optional installations. Office round-trip conversion and cloud collaboration remain outside this local release. See the feature matrix.
