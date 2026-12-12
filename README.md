@@ -62,6 +62,10 @@ Quillora processes documents locally. User data, database and logs are stored un
 
 The Python package pytesseract calls the separate Tesseract OCR executable. Install Tesseract for Windows and the desired language data. Restart Quillora after installing it. OCR output should always be reviewed against the source scan.
 
+## Third-party licensing checkpoint
+
+PyMuPDF is offered under AGPLv3 or a commercial licence, and community PySide6 uses LGPLv3/GPLv3 or commercial terms. Review docs/THIRD_PARTY_NOTICES.md before distributing binaries, especially if Quillora will be proprietary or commercially distributed. Tesseract OCR uses Apache 2.0. A public repository does not by itself resolve dependency redistribution obligations.
+
 ## Reliability
 
 No application can honestly be guaranteed crash-proof. Quillora uses background jobs, validation, atomic output writes, rotating logs and regression tests. GitHub Actions tests Python 3.11 and 3.12 on Windows and attempts a packaged build. A final manual smoke test on your own Windows computer is still required.
