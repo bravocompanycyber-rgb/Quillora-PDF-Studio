@@ -222,7 +222,8 @@ class SmartPDF:
                         if check.needs_pass or len(check) == 0:
                             continue
                         candidate_size = candidate.stat().st_size
-                    if candidate_size < best_size:
+                    minimum_gain = max(1024, int(best_size * 0.01))
+                    if candidate_size <= best_size - minimum_gain:
                         best_path, best_size = candidate, candidate_size
                         selected = f"lossy-q{quality}-d{dimension}"
                         lossy_used = True
