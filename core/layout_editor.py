@@ -17,7 +17,7 @@ def _standard_font(span):
     return "hebi" if bold and italic else "hebo" if bold else "heit" if italic else "helv"
 
 
-def _embedded_font_for_span(doc, page, span):
+def _embedded_font_for_span(doc, page, span, replacement_text=''):
     """Return an embeddable source font buffer when the PDF contains one."""
     wanted = str((span or {}).get("font", "")).split("+")[-1].lower()
     if not wanted:
@@ -30,7 +30,15 @@ def _embedded_font_for_span(doc, page, span):
                 continue
             extracted = doc.extract_font(xref)
             if len(extracted) >= 4 and extracted[3]:
-                return f"qedit{xref}", extracted[3]
+                font_buffer = extracted[3]
+                if replacement_text:
+                    try:
+                        font = fitz.Font(fontbuffer=font_buffer)
+                        if any(not char.isspace() and not font.has_glyph(ord(char)) for char in replacement_text):
+                            continue
+                    except Exception:
+                        continue
+                return f"qedit{xref}", font_buffer
         except Exception:
             continue
     return None, None
@@ -80,7 +88,7 @@ def replace_text_with_style(source, output, old_text, new_text):
                 rgb = (((colour >> 16) & 255) / 255,
                        ((colour >> 8) & 255) / 255,
                        (colour & 255) / 255)
-                font_alias, font_buffer = _embedded_font_for_span(doc, page, span)
+                font_alias, font_buffer = _embedded_font_for_span(doc, page, span, new_text)
                 plans.append((match, line_rect, size, rgb, _standard_font(span),
                               font_alias, font_buffer))
 
@@ -150,7 +158,7 @@ def replace_text_with_style(source, output, old_text, new_text):
         if not len(check):
             destination.unlink(missing_ok=True)
             raise RuntimeError("Edited PDF failed output verification.")
-        if old_text in "\n".join(page.get_text("text") for page in check):
+        if old_text.casefold() in "\n".join(page.get_text("text") for page in check).casefold():
             destination.unlink(missing_ok=True)
             raise RuntimeError("Original text remains searchable after replacement.")
     return {
