@@ -1,6 +1,7 @@
 import os
 
 import core.bundled_tools as bundled
+import pytesseract
 
 
 def test_bundled_tool_configuration_sets_process_local_paths(tmp_path, monkeypatch):
@@ -24,6 +25,7 @@ def test_bundled_tool_configuration_sets_process_local_paths(tmp_path, monkeypat
         path.write_text("test", encoding="utf-8")
 
     monkeypatch.setattr(bundled, "VENDOR_DIR", vendor)
+    monkeypatch.setattr(pytesseract.pytesseract, "tesseract_cmd", pytesseract.pytesseract.tesseract_cmd)
     monkeypatch.setenv("PATH", "original-path")
     result = bundled.configure_bundled_tools()
 
