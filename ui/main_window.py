@@ -756,7 +756,7 @@ class MainWindow(QMainWindow):
             for lang in langs:
                 self.language.addItem(lang, lang)
         else:
-            self.ocr_status.setText("Tesseract was not detected. Install the Tesseract desktop application and language data to enable OCR. Other PDF tools remain available.")
+            self.ocr_status.setText("The bundled OCR engine is unavailable. Run Quillora's system self-check or reinstall the portable application. Other PDF tools remain available.")
 
     def searchable_pdf(self):
         source = self.choose_pdf("Select scanned PDF")
