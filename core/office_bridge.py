@@ -40,7 +40,7 @@ def pdf_to_docx(source, output):
         from docx import Document
         from docx.shared import Inches, Pt
     except ImportError as exc:
-        raise RuntimeError("Install the python-docx package to export editable DOCX files.") from exc
+        raise RuntimeError("The DOCX export component is missing from this build. Run Quillora's system self-check or reinstall the portable application.") from exc
 
     docx = Document()
     docx.core_properties.title = source.stem
@@ -107,7 +107,7 @@ def office_to_pdf(source, output, timeout=180, pdfua=False):
     executable = libreoffice_status()
     if not executable:
         raise FileNotFoundError(
-            "LibreOffice was not found. Install LibreOffice and ensure soffice is on PATH."
+            "Bundled LibreOffice is unavailable. Run Quillora's system self-check or reinstall the portable application."
         )
     with tempfile.TemporaryDirectory(prefix="quillora-office-") as work:
         workdir = Path(work)
