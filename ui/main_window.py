@@ -288,7 +288,7 @@ class MainWindow(QMainWindow):
             ("fa6s.circle-info", "View metadata", "Inspect the PDF document properties.", self.view_metadata)
         ]
         for i, (ico, title, desc, fn) in enumerate(cards):
-            grid.addWidget(ActionCard(ico, title, desc, fn), i // 2, i % 2)
+            grid.addWidget(ActionCard(ico, title, desc, fn), i // 3, i % 3)
         l.addLayout(grid)
         l.addStretch()
         self.stack.addWidget(p)
