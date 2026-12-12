@@ -73,11 +73,9 @@ def test_create_text_form_field(tmp_path):
         assert widgets[0].field_name == "full_name"
 
 
-def test_repair_rejects_empty_page_document(tmp_path):
+def test_repair_rejects_empty_input(tmp_path):
     source, output = tmp_path / "empty.pdf", tmp_path / "out.pdf"
-    doc = fitz.open()
-    doc.save(source)
-    doc.close()
+    source.write_bytes(b"")
     with pytest.raises(ValueError):
         SmartPDF.repair(source, output)
     assert not output.exists()
