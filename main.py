@@ -1,5 +1,6 @@
 """Quillora PDF Studio application entry point."""
 import sys
+import json
 import logging
 
 from PySide6.QtCore import Qt
@@ -14,12 +15,21 @@ from core.bundled_tools import configure_bundled_tools
 # Resolve bundled native utilities before the UI imports their adapters.
 configure_bundled_tools()
 
-from ui.main_window import MainWindow
-
 logger = get_logger()
 
 
 def main():
+    if "--self-test" in sys.argv:
+        try:
+            from core.diagnostics import run_diagnostics
+            report = run_diagnostics()
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0 if report["healthy"] else 1
+        except Exception as exc:
+            print(json.dumps({"healthy": False, "error": f"{type(exc).__name__}: {exc}"}))
+            return 1
+
+    from ui.main_window import MainWindow
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
