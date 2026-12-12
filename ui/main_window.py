@@ -817,9 +817,23 @@ class MainWindow(QMainWindow):
         folder = self.choose_folder("Batch output folder") if files else ""
         if not files or not folder:
             return
+        level, accepted = QInputDialog.getItem(
+            self, "Batch smart compression", "Optimization level:",
+            ["balanced", "maximum", "fast"], 0, False
+        )
+        if not accepted:
+            return
+        mode, accepted = QInputDialog.getItem(
+            self, "Batch image handling", "Image optimization:",
+            ["Lossless only", "Allow lossy image reduction"], 0, False
+        )
+        if not accepted:
+            return
+        allow_lossy = mode.startswith("Allow")
         cancel_event = threading.Event()
         self._batch_cancel_event = cancel_event
         self.cancel_batch_button.setEnabled(True)
+
         def work():
             good, bad = [], []
             for file in files:
@@ -831,21 +845,34 @@ class MainWindow(QMainWindow):
                     while dest.exists():
                         dest = Path(folder) / f"{Path(file).stem}_compressed_{suffix}.pdf"
                         suffix += 1
-                    PDFEngine.compress_pdf(file, dest)
-                    good.append(str(dest))
+                    result = SmartPDF.smart_compress(
+                        file, dest, level=level, allow_lossy=allow_lossy
+                    )
+                    good.append((str(dest), result["saved_bytes"], result["lossy"]))
                 except Exception as exc:
                     bad.append((file, str(exc)))
             return good, bad, cancel_event.is_set()
+
         def report(result):
             good, bad, cancelled = result
             self.cancel_batch_button.setEnabled(False)
             self._batch_cancel_event = None
             state = "cancelled" if cancelled else "partial" if bad else "completed"
-            record_operation("batch compression", files, folder, state)
-            QMessageBox.information(self, "Batch results",
-                f"Successful: {len(good)}\nFailed: {len(bad)}\nCancelled: {cancelled}\n\n" +
-                "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
-        self.run_job(work, report, "Batch compressing")
+            record_operation("batch smart compression", files, folder, state)
+            total_saved = sum(item[1] for item in good)
+            lossy_count = sum(1 for item in good if item[2])
+            lines = [
+                f"Successful: {len(good)}",
+                f"Failed: {len(bad)}",
+                f"Cancelled: {cancelled}",
+                f"Total space saved: {total_saved:,} bytes",
+                f"Files using lossy image reduction: {lossy_count}",
+                "",
+            ]
+            lines.extend(f"{Path(path).name}: saved {saved:,} bytes" for path, saved, _ in good[:12])
+            lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:8])
+            QMessageBox.information(self, "Batch smart compression results", "\n".join(lines))
+        self.run_job(work, report, "Batch smart compression")
 
     def system_self_check(self):
         def show(report):
