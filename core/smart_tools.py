@@ -363,6 +363,72 @@ class SmartPDF:
             "limitation": "Rendering differences, font substitution and antialiasing may appear; inspect saved images.",
         }
 
+
+    @staticmethod
+    def list_form_fields(source):
+        """Return a safe, display-ready summary of existing AcroForm fields."""
+        source = SmartPDF._source(source)
+        fields = []
+        with fitz.open(str(source)) as doc:
+            if doc.needs_pass:
+                raise ValueError("Unlock the PDF before inspecting form fields.")
+            for page_index, page in enumerate(doc):
+                for widget in page.widgets() or []:
+                    fields.append({
+                        "page": page_index + 1,
+                        "name": widget.field_name or "",
+                        "type": widget.field_type_string or "unknown",
+                        "value": str(widget.field_value or ""),
+                        "choices": list(widget.choice_values or []),
+                    })
+        return fields
+
+    @staticmethod
+    def fill_form_fields(source, output, values):
+        """Fill existing AcroForm fields by exact field name and save a separate copy."""
+        source = SmartPDF._source(source)
+        destination = validate_destination(source, output)
+        if not isinstance(values, dict) or not values:
+            raise ValueError("Provide at least one form field value.")
+        normalized = {str(key).strip(): value for key, value in values.items()}
+        if any(not key or len(key) > 200 for key in normalized):
+            raise ValueError("Form field names must contain 1–200 characters.")
+        updated, missing = [], []
+        with fitz.open(str(source)) as doc:
+            if doc.needs_pass:
+                raise ValueError("Unlock the PDF before filling form fields.")
+            for page in doc:
+                for widget in page.widgets() or []:
+                    name = widget.field_name or ""
+                    if name not in normalized:
+                        continue
+                    value = normalized[name]
+                    if widget.field_type == fitz.PDF_WIDGET_TYPE_TEXT:
+                        widget.field_value = str(value)
+                    elif widget.field_type == fitz.PDF_WIDGET_TYPE_CHECKBOX:
+                        if isinstance(value, bool):
+                            widget.field_value = widget.on_state() if value else "Off"
+                        else:
+                            raw = str(value).strip()
+                            allowed = {"off", "false", "0", "no"}
+                            widget.field_value = "Off" if raw.lower() in allowed else widget.on_state()
+                    elif widget.field_type in (fitz.PDF_WIDGET_TYPE_COMBOBOX, fitz.PDF_WIDGET_TYPE_LISTBOX):
+                        choice = str(value)
+                        choices = list(widget.choice_values or [])
+                        if choice not in choices:
+                            raise ValueError(f"'{choice}' is not an allowed choice for field '{name}'.")
+                        widget.field_value = choice
+                    else:
+                        raise ValueError(f"Unsupported field type for '{name}'.")
+                    widget.update()
+                    updated.append(name)
+            missing = sorted(set(normalized) - set(updated))
+            if missing:
+                raise ValueError("Unknown form field(s): " + ", ".join(missing))
+            with atomic_output_path(destination) as temporary:
+                doc.save(str(temporary), garbage=4, deflate=True)
+        return {"path": destination, "updated_fields": updated, "updated_count": len(updated)}
+
     @staticmethod
     def external_validator_status():
         """Detect standards validators without claiming conformance."""

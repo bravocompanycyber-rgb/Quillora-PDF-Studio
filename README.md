@@ -44,9 +44,9 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - PDF open, page rendering, page count and text extraction
 - Merge, split, rotate, reorder and delete pages
 - PDF-to-PNG and image-to-PDF conversion
-- Smart lossless structural compression with fast, balanced and maximum profiles and measured size-change reports (a smaller output is not guaranteed)
-- Document health inspection, best-effort repair to a verified copy and page-by-page selectable-text comparison
-- Basic searchable-text replacement and basic AcroForm text, checkbox and choice field creation
+- Smart lossless structural compression plus optional lossy embedded-image downsampling/recompression with measured size-change reports
+- Document health inspection, best-effort repair, selectable-text comparison and rendered visual comparison with difference images
+- Basic searchable-text replacement, AcroForm text/checkbox/choice field creation and existing form filling
 - AES-256 password-protected PDF output
 - Local Tesseract image OCR and searchable-PDF creation
 - Background task execution for document rendering and processing
@@ -74,4 +74,4 @@ No application can honestly be guaranteed crash-proof. Quillora uses background 
 
 ## Feature roadmap
 
-Full layout-preserving text/image editing, advanced form design and scripting, certificate-backed digital signatures, PDF/A and PDF/UA conversion and conformance validation, accessibility remediation, pixel-level comparison, lossy image compression, Office round-trip conversion and cloud collaboration are not represented as complete until implemented and validated. Current searchable-text replacement is a basic redaction-and-insertion workflow, not in-place typography editing; current comparison checks selectable text only. See the feature matrix.
+Full layout-preserving text/image editing, advanced form design and scripting, certificate-backed digital signatures, PDF/A and PDF/UA conversion and conformance validation, accessibility remediation, Office round-trip conversion and cloud collaboration are not represented as complete until implemented and validated. Current searchable-text replacement is a basic redaction-and-insertion workflow, not in-place typography editing; current comparison checks selectable text only. See the feature matrix.

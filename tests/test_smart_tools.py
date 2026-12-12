@@ -115,3 +115,24 @@ def test_lossy_image_compression_preserves_pdf_pages(tmp_path):
     assert result["images_processed"] >= 1
     with fitz.open(output) as check:
         assert len(check) == 1
+
+
+def test_list_and_fill_text_form_field(tmp_path):
+    source, blank, filled = tmp_path / "source.pdf", tmp_path / "blank.pdf", tmp_path / "filled.pdf"
+    make_pdf(source, ("Form page",))
+    SmartPDF.create_form_field(source, blank, 1, "full_name", "text", 72, 100, 250, 125)
+    fields = SmartPDF.list_form_fields(blank)
+    assert len(fields) == 1 and fields[0]["name"] == "full_name"
+    result = SmartPDF.fill_form_fields(blank, filled, {"full_name": "Ada Lovelace"})
+    assert result["updated_count"] == 1
+    with fitz.open(filled) as doc:
+        widget = list(doc[0].widgets())[0]
+        assert widget.field_value == "Ada Lovelace"
+
+
+def test_fill_form_rejects_unknown_field(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "out.pdf"
+    make_pdf(source)
+    with pytest.raises(ValueError, match="Unknown form"):
+        SmartPDF.fill_form_fields(source, output, {"missing": "value"})
+    assert not output.exists()

@@ -17,8 +17,8 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Safe repair attempt | Implemented: rewrites a separate copy and verifies that it reopens; cannot recover every damaged file |
 | PDF text comparison | Implemented: page-by-page selectable-text diff; not pixel/layout comparison |
 | Basic searchable-text replacement | Implemented as redaction plus standard-font insertion; not typographic/in-place editing and may alter layout |
-| Basic AcroForm field creation | Implemented for text, checkbox and choice fields; field geometry currently entered in PDF points |
-| Direct rich text and image editing | Planned; current text replacement is not equivalent to full layout editing |
+| Basic AcroForm creation and filling | Implemented for text, checkbox and choice fields; existing fields can be inspected and filled by name; geometry currently entered in PDF points |
+| Direct rich text and image editing | Planned; current searchable-text replacement is not equivalent to full layout editing |
 | Advanced form design, validation rules and JavaScript | Planned |
 | Digital certificate signing and signature validation | Planned; not implemented by drawing a signature image |
 | PDF/A and PDF/UA conversion and conformance validation | Planned; requires a dedicated standards validator and remediation workflows |

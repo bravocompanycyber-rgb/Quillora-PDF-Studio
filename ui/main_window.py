@@ -306,7 +306,8 @@ class MainWindow(QMainWindow):
             ("fa6s.images", "Visual comparison", "Render both PDFs and save difference images.", self.visual_compare_documents),
             ("fa6s.file-zipper", "Image compression", "Downsample and recompress embedded images; review quality.", self.compress_pdf_images),
             ("fa6s.pen-to-square", "Replace text", "Replace searchable text in a new copy; inspect layout afterwards.", self.replace_pdf_text),
-            ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field)
+            ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field),
+            ("fa6s.pen-to-square", "Fill PDF form", "Inspect and fill existing AcroForm fields in a new copy.", self.fill_pdf_form)
         ]
         for i, (ico, title, desc, fn) in enumerate(cards):
             grid.addWidget(ActionCard(ico, title, desc, fn), i // 3, i % 3)
@@ -867,6 +868,39 @@ class MainWindow(QMainWindow):
                 lambda result: self.done("Form field added", result),
                 "Creating fillable form field"
             )
+
+
+    def fill_pdf_form(self):
+        source = self.choose_pdf("Select PDF form to fill")
+        if not source:
+            return
+        def choose_field(fields):
+            if not fields:
+                QMessageBox.information(self, "No form fields", "This PDF has no interactive AcroForm fields.")
+                return
+            labels = [f"Page {f['page']} · {f['name']} · {f['type']} · current: {f['value'][:40]}" for f in fields]
+            selected, ok = QInputDialog.getItem(self, "Fill PDF form", "Choose a field:", labels, 0, False)
+            if not ok:
+                return
+            field = fields[labels.index(selected)]
+            if field["type"].lower() == "checkbox":
+                value, accepted = QInputDialog.getItem(self, "Checkbox value", field["name"], ["Checked", "Unchecked"], 0, False)
+                value = value == "Checked"
+            elif field["type"].lower() in ("combo", "list"):
+                options = field["choices"]
+                if not options:
+                    QMessageBox.warning(self, "No choices", "This choice field has no available options.")
+                    return
+                value, accepted = QInputDialog.getItem(self, "Choose value", field["name"], options, 0, False)
+            else:
+                value, accepted = QInputDialog.getText(self, "Enter field value", field["name"], text=field["value"])
+            if not accepted:
+                return
+            output = self.save_pdf("Save filled form copy")
+            if output:
+                self.run_job(lambda: SmartPDF.fill_form_fields(source, output, {field["name"]: value}),
+                    lambda result: self.done("Form field updated", result), "Filling PDF form")
+        self.run_job(lambda: SmartPDF.list_form_fields(source), choose_field, "Inspecting form fields")
 
     def add_watermark(self):
         source = self.choose_pdf("Select PDF to watermark")

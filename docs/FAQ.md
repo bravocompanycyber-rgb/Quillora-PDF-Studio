@@ -62,3 +62,13 @@ The current phrase-redaction tool searches selectable/searchable PDF text and ap
 
 **Can I edit metadata and bookmarks?**
 The engine supports reading/writing standard document metadata and setting a table of contents. The UI currently exposes metadata inspection; richer editing controls are planned.
+
+
+**Can Quillora compare two PDFs visually?**
+Yes. Visual comparison renders corresponding pages and saves PNG difference overlays. Font rendering and antialiasing can create small differences, so review the images rather than treating every pixel change as a content change.
+
+**Can I reduce the size of images inside a PDF?**
+Yes. Image compression is a separate lossy operation. It can reduce image resolution and JPEG quality; the original is preserved. Review the output for legibility before sharing. Images with transparency masks may be skipped.
+
+**Can I fill an existing PDF form?**
+The Fill PDF Form tool lists interactive AcroForm fields and lets you update a selected field in a separate output copy. It does not execute embedded PDF JavaScript or support every proprietary form type.
