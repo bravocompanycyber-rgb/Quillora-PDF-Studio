@@ -449,8 +449,14 @@ class SmartPDF:
                 "veraPDF was not found. Install the veraPDF desktop/CLI package and add its CLI to PATH."
             )
         try:
+            command = (
+                f'"{executable}" -f {profile} "{source}"'
+                if os.name == "nt" and str(executable).lower().endswith(".bat")
+                else [executable, "-f", profile, str(source)]
+            )
             completed = subprocess.run(
-                [executable, "-f", profile, str(source)],
+                command,
+                shell=(os.name == "nt" and str(executable).lower().endswith(".bat")),
                 capture_output=True, text=True, timeout=max(10, min(int(timeout), 600)),
                 check=False,
             )
