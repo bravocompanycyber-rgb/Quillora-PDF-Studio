@@ -174,7 +174,7 @@ def replace_image_placement(source, output, page_number, placement_index, replac
         # over it. This prevents the original pixels from remaining underneath.
         page.add_redact_annot(rect, fill=(1, 1, 1))
         page.apply_redactions(
-            images=getattr(fitz, "PDF_REDACT_IMAGE_REMOVE", 1),
+            images=getattr(fitz, "PDF_REDACT_IMAGE_REMOVE", 2),
             graphics=0,
             text=0,
         )
