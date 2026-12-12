@@ -1,865 +1,689 @@
+from __future__ import annotations
+
+import itertools
+import logging
 from pathlib import Path
 
+import qtawesome as qta
+from PySide6.QtCore import Qt, QSize, QUrl
+from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QLabel, QPushButton, QFileDialog, QMessageBox,
-    QListWidget, QStackedWidget, QScrollArea,
-    QStatusBar, QFrame, QInputDialog
+    QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressBar,
+    QPushButton, QScrollArea, QSplitter, QStackedWidget, QStatusBar,
+    QTextBrowser, QVBoxLayout, QWidget, QInputDialog, QLineEdit, QComboBox
 )
 
-from PySide6.QtGui import QPixmap, QImage
-from PySide6.QtCore import Qt
-
-from core.pdf_engine import PDFEngine
-from core.ocr_engine import OCREngine
-from core.database import (
-    record_document,
-    get_recent_documents,
-    record_operation
-)
 from core.config import APP_NAME, VERSION
-from core.logger import get_logger
+from core.database import get_recent_documents, record_document, record_operation
+from core.ocr_engine import OCREngine
+from core.pdf_engine import PDFEngine
+from core.workers import TaskRunner
 
-logger = get_logger()
+log = logging.getLogger("quillora.ui")
 
 STYLE = """
-QMainWindow, QWidget {
-    background: #101827;
-    color: #E8EDF5;
-    font-family: Segoe UI;
-    font-size: 10pt;
-}
-QFrame#Sidebar {
-    background: #111F35;
-    border-right: 1px solid #263650;
-}
-QLabel#Brand {
-    color: #FFFFFF;
-    font-size: 23pt;
-    font-weight: bold;
-}
-QLabel#Subtitle {
-    color: #93A8C5;
-    font-size: 9pt;
-}
-QPushButton {
-    background: #1D304B;
-    border: 1px solid #304766;
-    border-radius: 7px;
-    padding: 11px 14px;
-    color: white;
-    text-align: left;
-}
-QPushButton:hover {
-    background: #28466C;
-}
-QPushButton#Primary {
-    background: #2673D9;
-    border: none;
-    font-weight: bold;
-}
-QPushButton#Primary:hover {
-    background: #3988F0;
-}
-QListWidget {
-    background: #111F35;
-    border: none;
-    outline: none;
-}
-QListWidget::item {
-    padding: 13px;
-    border-radius: 5px;
-}
-QListWidget::item:selected {
-    background: #28466C;
-}
-QScrollArea {
-    border: none;
-}
-QStatusBar {
-    background: #111F35;
-    color: #93A8C5;
-}
+QMainWindow{background:#f3f6fb}
+QWidget{font-family:'Segoe UI';font-size:10pt;color:#17263d}
+QFrame#Sidebar{background:#101d32;border:0}
+QLabel#Brand{color:#fff;font-size:22pt;font-weight:800;letter-spacing:1px}
+QLabel#BrandSub{color:#91a8c7;font-size:8pt;letter-spacing:2px}
+QLabel#PageTitle{font-size:23pt;font-weight:750;color:#14243b}
+QLabel#Muted{color:#718198}
+QPushButton{background:#fff;border:1px solid #dce5ef;border-radius:9px;padding:10px 13px;text-align:left}
+QPushButton:hover{background:#edf4ff;border-color:#9bbbe7}
+QPushButton#Primary{background:#2468d5;color:#fff;border:0;font-weight:700}
+QPushButton#Primary:hover{background:#1958bd}
+QPushButton#Nav{background:transparent;border:0;color:#c5d0e0;padding:12px;text-align:left}
+QPushButton#Nav:hover{background:#1b2e4b;color:#fff}
+QPushButton#Nav:checked{background:#24436b;color:#fff;border-left:3px solid #6ea5ff}
+QFrame#Card{background:#fff;border:1px solid #e1e8f1;border-radius:13px}
+QListWidget{background:#fff;border:1px solid #e1e8f1;border-radius:10px;padding:5px}
+QListWidget::item{padding:8px;border-radius:7px}
+QListWidget::item:selected{background:#e8f1ff;color:#163d76}
+QTextBrowser{background:#fff;border:1px solid #e1e8f1;border-radius:10px;padding:12px}
+QProgressBar{border:0;border-radius:4px;background:#e3eaf3;max-height:7px}
+QProgressBar::chunk{background:#3479df;border-radius:4px}
+QStatusBar{background:#fff;color:#6b7b91;border-top:1px solid #e2e9f2}
 """
 
-class MainWindow(QMainWindow):
+class ActionCard(QFrame):
+    def __init__(self, icon_name, title, description, callback):
+        super().__init__()
+        self.setObjectName("Card")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(15, 14, 15, 14)
+        icon = QLabel()
+        icon.setPixmap(qta.icon(icon_name, color="#2868c7").pixmap(25, 25))
+        heading = QLabel(title)
+        heading.setStyleSheet("font-size:12pt;font-weight:700;color:#172b46")
+        detail = QLabel(description)
+        detail.setObjectName("Muted")
+        detail.setWordWrap(True)
+        action = QPushButton("Open tool  ›")
+        action.setObjectName("Primary")
+        action.clicked.connect(callback)
+        layout.addWidget(icon)
+        layout.addWidget(heading)
+        layout.addWidget(detail, 1)
+        layout.addWidget(action)
 
+
+class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-
-        self.setWindowTitle(
-            f"{APP_NAME} | Bravo Company"
-        )
-
+        self.setWindowTitle(f"{APP_NAME} | Bravo Company")
+        self.setMinimumSize(1080, 700)
         self.resize(1450, 900)
-        self.setMinimumSize(1050, 680)
         self.setStyleSheet(STYLE)
-
+        self.setAcceptDrops(True)
         self.current_pdf = None
         self.current_page = 0
         self.total_pages = 0
+        self._ids = itertools.count(1)
+        self._callbacks = {}
+        self.runner = TaskRunner(self, max_threads=3)
+        self.runner.job_started.connect(lambda _: self.progress.show())
+        self.runner.job_succeeded.connect(self._job_success)
+        self.runner.job_failed.connect(self._job_error)
+        self.runner.job_finished.connect(self._job_finished)
+        self._build()
+        self.show_page(0)
+        self.refresh_recent()
+        self.statusBar().showMessage(f"{APP_NAME} {VERSION}  •  Local processing")
 
-        self.build_interface()
-
-        self.setStatusBar(QStatusBar())
-
-        self.statusBar().showMessage(
-            f"{APP_NAME} {VERSION} | Ready"
-        )
-
-    def build_interface(self):
+    def _build(self):
         root = QWidget()
+        shell = QHBoxLayout(root)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
 
-        main_layout = QHBoxLayout(root)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-
-        sidebar = QFrame()
-        sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(245)
-
-        side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(18, 25, 18, 20)
-
+        side = QFrame()
+        side.setObjectName("Sidebar")
+        side.setFixedWidth(235)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(17, 24, 17, 18)
         brand = QLabel("QUILLORA")
         brand.setObjectName("Brand")
-
-        subtitle = QLabel(
-            "PDF STUDIO | BRAVO COMPANY"
-        )
-        subtitle.setObjectName("Subtitle")
-
-        side_layout.addWidget(brand)
-        side_layout.addWidget(subtitle)
-        side_layout.addSpacing(30)
-
-        self.navigation = QListWidget()
-
-        self.navigation.addItems([
-            "Dashboard",
-            "PDF Workspace",
-            "OCR & Scanning",
-            "PDF Conversion",
-            "Batch Processing",
-            "Document Security",
-            "Annotations",
-            "Settings"
-        ])
-
-        self.navigation.currentRowChanged.connect(
-            self.change_page
-        )
-
-        side_layout.addWidget(self.navigation)
-        side_layout.addStretch()
-
-        footer = QLabel(
-            "BRAVO COMPANY\nKnowledge through technology"
-        )
-        footer.setObjectName("Subtitle")
-
-        side_layout.addWidget(footer)
-
-        self.stack = QStackedWidget()
-
-        self.create_dashboard()
-        self.create_workspace()
-        self.create_ocr_page()
-        self.create_conversion_page()
-        self.create_batch_page()
-        self.create_security_page()
-        self.create_annotations_page()
-        self.create_settings_page()
-
-        main_layout.addWidget(sidebar)
-        main_layout.addWidget(self.stack, 1)
-
-        self.setCentralWidget(root)
-        self.navigation.setCurrentRow(0)
-
-    def add_title(self, layout, title):
-        label = QLabel(title)
-        label.setStyleSheet(
-            "font-size: 24pt; font-weight: bold;"
-        )
-        layout.addWidget(label)
-
-    def add_action(self, layout, title, callback, primary=False):
-        button = QPushButton(title)
-
-        if primary:
-            button.setObjectName("Primary")
-
-        button.clicked.connect(callback)
-        layout.addWidget(button)
-
-    def create_dashboard(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(35, 30, 35, 30)
-
-        self.add_title(layout, "Welcome to Quillora")
-
-        layout.addWidget(QLabel(
-            "Your professional document management workspace."
-        ))
-
-        layout.addSpacing(20)
-
-        actions = [
-            ("Open PDF", self.open_pdf),
-            ("Merge PDF Files", self.merge_pdf),
-            ("Split PDF", self.split_pdf),
-            ("Extract PDF Text", self.extract_text),
-            ("PDF to Images", self.convert_pdf_images),
-            ("Images to PDF", self.images_to_pdf),
-            ("Compress PDF", self.compress_pdf),
+        sub = QLabel("PDF STUDIO  /  BRAVO COMPANY")
+        sub.setObjectName("BrandSub")
+        sl.addWidget(brand)
+        sl.addWidget(sub)
+        sl.addSpacing(25)
+        self.nav = []
+        nav = [
+            ("fa6s.house", "Overview"), ("fa6s.file-pdf", "PDF Workspace"),
+            ("fa6s.screwdriver-wrench", "PDF Tools"), ("fa6s.scan", "OCR & Scanning"),
+            ("fa6s.layer-group", "Batch Center"), ("fa6s.shield-halved", "Security"),
+            ("fa6s.circle-question", "Help & FAQ")
         ]
+        for i, (ico, label) in enumerate(nav):
+            b = QPushButton("  " + label)
+            b.setObjectName("Nav")
+            b.setCheckable(True)
+            b.setIcon(qta.icon(ico, color="#c5d0e0"))
+            b.setIconSize(QSize(18, 18))
+            b.clicked.connect(lambda checked=False, ix=i: self.show_page(ix))
+            sl.addWidget(b)
+            self.nav.append(b)
+        sl.addStretch()
+        privacy = QLabel("PRIVATE BY DESIGN\nYour documents stay on this computer.")
+        privacy.setStyleSheet("color:#91a8c7;font-size:8pt;padding:10px")
+        privacy.setWordWrap(True)
+        sl.addWidget(privacy)
 
-        for title, callback in actions:
-            self.add_action(layout, title, callback, True)
+        content = QWidget()
+        cl = QVBoxLayout(content)
+        cl.setContentsMargins(25, 20, 25, 18)
+        top = QHBoxLayout()
+        self.crumb = QLabel("Overview")
+        self.crumb.setStyleSheet("color:#718198;font-weight:600")
+        top.addWidget(self.crumb)
+        top.addStretch()
+        open_btn = QPushButton("  Open PDF")
+        open_btn.setObjectName("Primary")
+        open_btn.setIcon(qta.icon("fa6s.folder-open", color="#fff"))
+        open_btn.clicked.connect(self.open_pdf)
+        top.addWidget(open_btn)
+        cl.addLayout(top)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.hide()
+        cl.addWidget(self.progress)
+        self.stack = QStackedWidget()
+        self._dashboard()
+        self._workspace()
+        self._tools()
+        self._ocr()
+        self._batch()
+        self._security()
+        self._help()
+        cl.addWidget(self.stack, 1)
+        shell.addWidget(side)
+        shell.addWidget(content, 1)
+        self.setCentralWidget(root)
+        self.setStatusBar(QStatusBar())
 
-        layout.addSpacing(15)
-        layout.addWidget(QLabel("Recent Documents"))
+    def heading(self, title, subtitle):
+        w = QWidget()
+        l = QVBoxLayout(w)
+        l.setContentsMargins(0, 0, 0, 8)
+        h = QLabel(title)
+        h.setObjectName("PageTitle")
+        s = QLabel(subtitle)
+        s.setObjectName("Muted")
+        l.addWidget(h)
+        l.addWidget(s)
+        return w
 
-        self.recent_list = QListWidget()
-        layout.addWidget(self.recent_list)
+    def dashboard_card(self, grid, row, col, icon, title, desc, fn):
+        grid.addWidget(ActionCard(icon, title, desc, fn), row, col)
 
-        self.refresh_recent()
+    def _dashboard(self):
+        p = QWidget()
+        l = QVBoxLayout(p)
+        l.addWidget(self.heading("Your documents, under control",
+                                 "A focused workspace for reading, organizing, converting and protecting PDFs."))
+        hero = QFrame()
+        hero.setObjectName("Card")
+        hl = QHBoxLayout(hero)
+        welcome = QVBoxLayout()
+        title = QLabel("Welcome to Quillora PDF Studio")
+        title.setStyleSheet("font-size:18pt;font-weight:750;color:#14243b")
+        welcome.addWidget(title)
+        welcome.addWidget(QLabel("Work locally. Process confidently. Keep control of your documents."))
+        launch = QPushButton("  Open a document")
+        launch.setObjectName("Primary")
+        launch.setIcon(qta.icon("fa6s.file-circle-plus", color="#fff"))
+        launch.clicked.connect(self.open_pdf)
+        welcome.addWidget(launch, 0, Qt.AlignmentFlag.AlignLeft)
+        hl.addLayout(welcome, 1)
+        badge = QLabel("LOCAL\nFIRST")
+        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        badge.setStyleSheet("background:#eaf2ff;color:#235eb4;font-size:15pt;font-weight:800;border-radius:14px;padding:18px")
+        hl.addWidget(badge)
+        l.addWidget(hero)
+        l.addWidget(QLabel("Quick actions"))
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        self.dashboard_card(grid, 0, 0, "fa6s.object-group", "Merge PDFs", "Combine PDF documents.", self.merge_pdf)
+        self.dashboard_card(grid, 0, 1, "fa6s.scissors", "Split PDF", "Export each page separately.", self.split_pdf)
+        self.dashboard_card(grid, 1, 0, "fa6s.file-zipper", "Compress PDF", "Optimize PDF structure and streams.", self.compress_pdf)
+        self.dashboard_card(grid, 1, 1, "fa6s.images", "PDF to images", "Export pages as PNG files.", self.convert_pdf_images)
+        l.addLayout(grid)
+        l.addWidget(QLabel("Recent documents"))
+        self.recent = QListWidget()
+        self.recent.setMaximumHeight(145)
+        self.recent.itemDoubleClicked.connect(lambda item: self.open_pdf(item.data(Qt.ItemDataRole.UserRole)))
+        l.addWidget(self.recent)
+        l.addStretch()
+        self.stack.addWidget(p)
 
-        layout.addStretch()
-        self.stack.addWidget(page)
-
-    def create_workspace(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        self.add_title(layout, "PDF Workspace")
-
-        toolbar = QHBoxLayout()
-
-        for title, callback in [
-            ("Open PDF", self.open_pdf),
-            ("Previous", self.previous_page),
-            ("Next", self.next_page),
-            ("Rotate", self.rotate_current_page),
+    def _workspace(self):
+        p = QWidget()
+        l = QVBoxLayout(p)
+        l.addWidget(self.heading("PDF Workspace", "Navigate pages, preview documents and save organized copies."))
+        bar = QHBoxLayout()
+        for label, icon, fn in [
+            ("Previous", "fa6s.chevron-left", self.previous_page),
+            ("Next", "fa6s.chevron-right", self.next_page),
+            ("Rotate 90°", "fa6s.rotate-right", self.rotate_current_page),
+            ("Save reordered copy", "fa6s.floppy-disk", self.save_reordered),
+            ("Delete selected", "fa6s.trash-can", self.delete_selected_pages)
         ]:
-            button = QPushButton(title)
-            button.clicked.connect(callback)
-            toolbar.addWidget(button)
-
-        self.page_label = QLabel("No document open")
-        toolbar.addWidget(self.page_label)
-
-        self.preview = QLabel(
-            "Open a PDF to start working."
-        )
-
-        self.preview.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-
-        self.preview.setMinimumSize(600, 600)
-
+            b = QPushButton(label)
+            b.setIcon(qta.icon(icon, color="#2868c7"))
+            b.clicked.connect(fn)
+            bar.addWidget(b)
+        bar.addStretch()
+        self.page_info = QLabel("No document open")
+        self.page_info.setObjectName("Muted")
+        bar.addWidget(self.page_info)
+        l.addLayout(bar)
+        split = QSplitter(Qt.Orientation.Horizontal)
+        self.page_list = QListWidget()
+        self.page_list.setMinimumWidth(170)
+        self.page_list.setMaximumWidth(230)
+        self.page_list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.page_list.setIconSize(QSize(100, 130))
+        self.page_list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.page_list.setMovement(QListWidget.Movement.Snap)
+        self.page_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.page_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.page_list.currentRowChanged.connect(self._select_page)
+        split.addWidget(self.page_list)
+        self.preview = QLabel("Open a PDF to see its pages here.")
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setMinimumSize(450, 520)
+        self.preview.setStyleSheet("background:#e9eef5;border:1px solid #dce5ef;border-radius:12px;color:#728198")
         scroll = QScrollArea()
         scroll.setWidget(self.preview)
         scroll.setWidgetResizable(True)
+        split.addWidget(scroll)
+        split.setStretchFactor(1, 1)
+        l.addWidget(split, 1)
+        self.stack.addWidget(p)
 
-        layout.addLayout(toolbar)
-        layout.addWidget(scroll)
+    def _tools(self):
+        p = QWidget()
+        l = QVBoxLayout(p)
+        l.addWidget(self.heading("PDF Tools", "Everyday document operations, processed on your computer."))
+        grid = QGridLayout()
+        cards = [
+            ("fa6s.object-group", "Merge PDFs", "Combine several PDFs.", self.merge_pdf),
+            ("fa6s.scissors", "Split PDF", "Export every page separately.", self.split_pdf),
+            ("fa6s.file-zipper", "Compress PDF", "Optimize PDF structure.", self.compress_pdf),
+            ("fa6s.images", "PDF to images", "Render each page to PNG.", self.convert_pdf_images),
+            ("fa6s.file-pdf", "Images to PDF", "Create PDF from image files.", self.images_to_pdf),
+            ("fa6s.file-lines", "Extract text", "Save selectable text as TXT.", self.extract_text),
+            ("fa6s.trash-can", "Delete pages", "Remove selected pages from a copy.", self.delete_selected_pages),
+            ("fa6s.rotate-right", "Rotate page", "Save a rotated copy.", self.rotate_current_page)
+        ]
+        for i, (ico, title, desc, fn) in enumerate(cards):
+            grid.addWidget(ActionCard(ico, title, desc, fn), i // 2, i % 2)
+        l.addLayout(grid)
+        l.addStretch()
+        self.stack.addWidget(p)
 
-        self.stack.addWidget(page)
+    def _ocr(self):
+        p = QWidget()
+        l = QVBoxLayout(p)
+        l.addWidget(self.heading("OCR & Scanning", "Turn scanned pages and images into searchable text."))
+        self.ocr_status = QLabel()
+        self.ocr_status.setWordWrap(True)
+        self.ocr_status.setObjectName("Muted")
+        l.addWidget(self.ocr_status)
+        l.addWidget(QLabel("Recognition language"))
+        self.language = QComboBox()
+        self.language.setMaximumWidth(250)
+        self.language.addItem("English (eng)", "eng")
+        l.addWidget(self.language)
+        b = QPushButton("  Create searchable PDF")
+        b.setObjectName("Primary")
+        b.setIcon(qta.icon("fa6s.magnifying-glass", color="#fff"))
+        b.clicked.connect(self.searchable_pdf)
+        l.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        b2 = QPushButton("  Extract text from image")
+        b2.setIcon(qta.icon("fa6s.image", color="#2868c7"))
+        b2.clicked.connect(self.image_ocr)
+        l.addWidget(b2, 0, Qt.AlignmentFlag.AlignLeft)
+        l.addStretch()
+        self.stack.addWidget(p)
+        self.refresh_ocr()
 
-    def create_ocr_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
+    def _batch(self):
+        p = QWidget()
+        l = QVBoxLayout(p)
+        l.addWidget(self.heading("Batch Center", "Process groups of files and keep originals unchanged."))
+        l.addWidget(ActionCard("fa6s.images", "Batch PDF to PNG", "Render each PDF into a separate folder.", self.batch_convert))
+        l.addWidget(ActionCard("fa6s.file-zipper", "Batch compression", "Optimize a group of PDFs with per-file failure reporting.", self.batch_compress))
+        l.addStretch()
+        self.stack.addWidget(p)
 
-        self.add_title(layout, "OCR & Scanning")
+    def _security(self):
+        p = QWidget()
+        l = QVBoxLayout(p)
+        l.addWidget(self.heading("Document Security", "Protect local PDF copies with encryption."))
+        l.addWidget(ActionCard("fa6s.lock", "Password-protect PDF", "Apply AES-256 encryption to a new output copy.", self.protect_pdf))
+        note = QLabel("Keep passwords safe. Losing the password may make the protected document inaccessible. A drawn signature is not a certificate-backed digital signature.")
+        note.setObjectName("Muted")
+        note.setWordWrap(True)
+        l.addWidget(note)
+        l.addStretch()
+        self.stack.addWidget(p)
 
-        self.ocr_status = QLabel(
-            "Checking Tesseract..."
-        )
+    def _help(self):
+        p = QWidget()
+        l = QVBoxLayout(p)
+        l.addWidget(self.heading("Help & FAQ", "Setup, OCR, troubleshooting and feature boundaries."))
+        browser = QTextBrowser()
+        browser.setOpenExternalLinks(True)
+        path = Path(__file__).resolve().parents[1] / "docs" / "FAQ.md"
+        if path.exists():
+            try:
+                import markdown
+                browser.setHtml(markdown.markdown(path.read_text(encoding="utf-8"), extensions=["tables", "fenced_code"]))
+            except Exception:
+                browser.setPlainText(path.read_text(encoding="utf-8"))
+        else:
+            browser.setPlainText("Run setup.bat for first-time installation. Use start.bat to launch.")
+        l.addWidget(browser, 1)
+        link = QPushButton("  Open GitHub project")
+        link.setIcon(qta.icon("fa6b.github", color="#2868c7"))
+        link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/bravocompanycyber-rgb/Quillora-PDF-Studio")))
+        l.addWidget(link, 0, Qt.AlignmentFlag.AlignLeft)
+        self.stack.addWidget(p)
 
-        self.add_action(
-            layout,
-            "Create Searchable PDF",
-            self.searchable_pdf,
-            True
-        )
-
-        self.add_action(
-            layout,
-            "Extract Text from Image",
-            self.image_ocr
-        )
-
-        layout.addWidget(self.ocr_status)
-        layout.addStretch()
-
-        self.stack.addWidget(page)
-
-        available = OCREngine.check_tesseract()
-
-        self.ocr_status.setText(
-            "Tesseract OCR available"
-            if available else
-            "Tesseract not installed or not configured."
-        )
-
-    def create_conversion_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        self.add_title(layout, "PDF Conversion")
-
-        self.add_action(
-            layout, "PDF to Images",
-            self.convert_pdf_images
-        )
-
-        self.add_action(
-            layout, "Images to PDF",
-            self.images_to_pdf
-        )
-
-        self.add_action(
-            layout, "Extract PDF Text",
-            self.extract_text
-        )
-
-        layout.addStretch()
-        self.stack.addWidget(page)
-
-    def create_batch_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        self.add_title(layout, "Batch Processing")
-
-        self.add_action(
-            layout,
-            "Batch Convert PDFs to Images",
-            self.batch_convert,
-            True
-        )
-
-        self.add_action(
-            layout,
-            "Batch Compress PDFs",
-            self.batch_compress
-        )
-
-        layout.addStretch()
-        self.stack.addWidget(page)
-
-    def create_security_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        self.add_title(layout, "Document Security")
-
-        self.add_action(
-            layout,
-            "Protect PDF with Password",
-            self.protect_pdf,
-            True
-        )
-
-        layout.addStretch()
-        self.stack.addWidget(page)
-
-    def create_annotations_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        self.add_title(layout, "Annotations")
-
-        layout.addWidget(QLabel(
-            "Annotation engine initialized."
-        ))
-
-        layout.addWidget(QLabel(
-            "Highlight and note editing tools are being developed."
-        ))
-
-        layout.addStretch()
-        self.stack.addWidget(page)
-
-    def create_settings_page(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-
-        self.add_title(layout, "Application Settings")
-
-        layout.addWidget(QLabel(f"Application: {APP_NAME}"))
-        layout.addWidget(QLabel(f"Version: {VERSION}"))
-        layout.addWidget(QLabel("Developer: Bravo Company"))
-        layout.addWidget(QLabel("Processing: Local / Offline"))
-
-        layout.addStretch()
-        self.stack.addWidget(page)
-
-    def change_page(self, index):
+    def show_page(self, index):
         if 0 <= index < self.stack.count():
             self.stack.setCurrentIndex(index)
+            names = ["Overview", "PDF Workspace", "PDF Tools", "OCR & Scanning", "Batch Center", "Security", "Help & FAQ"]
+            self.crumb.setText(names[index])
+            for i, button in enumerate(self.nav):
+                button.setChecked(i == index)
 
-    def report_error(self, error):
-        logger.exception("Operation failed")
-
-        QMessageBox.critical(
-            self,
-            "Quillora Error",
-            str(error)
-        )
-
-    def execute(self, callback):
+    def run_job(self, function, callback=None, label="Processing"):
+        job = f"task-{next(self._ids)}"
+        self._callbacks[job] = callback
+        self.statusBar().showMessage(label + "…")
         try:
-            result = callback()
-            return result
-        except Exception as error:
-            self.report_error(error)
-            return None
+            self.runner.submit(job, function)
+        except Exception as exc:
+            self._callbacks.pop(job, None)
+            QMessageBox.critical(self, "Could not start task", str(exc))
 
-    def refresh_recent(self):
-        if not hasattr(self, "recent_list"):
-            return
+    def _job_success(self, job, result):
+        callback = self._callbacks.pop(job, None)
+        if callback:
+            try:
+                callback(result)
+            except Exception as exc:
+                log.exception("Task completion handler failed")
+                QMessageBox.critical(self, "Quillora", str(exc))
+        self.statusBar().showMessage("Operation completed.", 5000)
 
-        self.recent_list.clear()
+    def _job_error(self, job, error, detail):
+        self._callbacks.pop(job, None)
+        log.error("Background task failed: %s\n%s", error, detail)
+        QMessageBox.critical(self, "Operation failed", error)
+        self.statusBar().showMessage("Failed. See logs/quillora.log.", 8000)
 
-        for row in get_recent_documents():
-            self.recent_list.addItem(
-                f"{row['filename']} | {row['action']}"
-            )
+    def _job_finished(self, job):
+        if not self.runner.active_job_ids():
+            self.progress.hide()
 
-    def open_pdf(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Open PDF", "",
-            "PDF Documents (*.pdf)"
-        )
+    def done(self, title, result):
+        QMessageBox.information(self, title, str(result))
 
+    def choose_pdf(self, title="Select PDF"):
+        return QFileDialog.getOpenFileName(self, title, "", "PDF (*.pdf)")[0]
+
+    def save_pdf(self, title="Save PDF"):
+        path = QFileDialog.getSaveFileName(self, title, "", "PDF (*.pdf)")[0]
+        if path and not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        return path
+
+    def choose_folder(self, title="Choose output folder"):
+        return QFileDialog.getExistingDirectory(self, title)
+
+    def open_pdf(self, path=None):
+        path = path or self.choose_pdf("Open PDF")
         if not path:
             return
+        source = Path(path)
+        try:
+            count = PDFEngine.page_count(source)
+        except Exception as exc:
+            QMessageBox.critical(self, "Cannot open PDF", str(exc))
+            return
+        if count < 1:
+            QMessageBox.warning(self, "Empty PDF", "This PDF contains no pages.")
+            return
+        self.current_pdf, self.total_pages, self.current_page = source, count, 0
+        record_document(source.name, source, "opened")
+        self.page_list.clear()
+        for index in range(count):
+            item = QListWidgetItem(f"Page {index + 1}")
+            item.setData(Qt.ItemDataRole.UserRole, index)
+            self.page_list.addItem(item)
+        self.page_list.setCurrentRow(0)
+        self.page_info.setText(f"{count} pages • {source.name}")
+        self.show_page(1)
+        self.refresh_recent()
+        self.load_thumbnails(source, count)
+        self.render_current()
 
-        def operation():
-            self.total_pages = PDFEngine.page_count(path)
-            self.current_pdf = Path(path)
-            self.current_page = 0
+    def load_thumbnails(self, source, count):
+        limit = min(count, 80)
+        def build():
+            return [PDFEngine.render_page(source, i, zoom=0.25) for i in range(limit)]
+        def ready(images):
+            for i, data in enumerate(images):
+                if i >= self.page_list.count():
+                    break
+                img = QImage.fromData(data)
+                if not img.isNull():
+                    self.page_list.item(i).setIcon(QIcon(QPixmap.fromImage(img)))
+            if count > limit:
+                self.statusBar().showMessage(f"Showing thumbnails for the first {limit} pages; all {count} pages remain available.", 7000)
+        self.run_job(build, ready, "Creating page thumbnails")
 
-            record_document(
-                self.current_pdf.name,
-                self.current_pdf,
-                "opened"
-            )
-
-            self.display_page()
-            self.refresh_recent()
-            self.navigation.setCurrentRow(1)
-
-        self.execute(operation)
-
-    def display_page(self):
+    def render_current(self):
         if not self.current_pdf:
             return
-
-        image_data = PDFEngine.render_page(
-            self.current_pdf,
-            self.current_page
-        )
-
-        image = QImage.fromData(image_data)
-
-        if image.isNull():
-            raise RuntimeError("Could not render PDF page.")
-
-        pixmap = QPixmap.fromImage(image)
-
-        self.preview.setPixmap(
-            pixmap.scaled(
-                950,
-                1100,
-                Qt.AspectRatioMode.KeepAspectRatio,
+        source, index = self.current_pdf, self.current_page
+        def ready(data):
+            if self.current_pdf != source or self.current_page != index:
+                return
+            img = QImage.fromData(data)
+            if img.isNull():
+                raise RuntimeError("Could not decode rendered page.")
+            self.preview.setPixmap(QPixmap.fromImage(img).scaled(
+                1100, 1300, Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation
-            )
-        )
+            ))
+            self.page_info.setText(f"Page {index + 1} of {self.total_pages} • {source.name}")
+        self.run_job(lambda: PDFEngine.render_page(source, index, 1.35), ready, "Rendering page")
 
-        self.page_label.setText(
-            f"Page {self.current_page + 1} / {self.total_pages}"
-        )
+    def _select_page(self, row):
+        if row >= 0 and self.current_pdf:
+            self.current_page = row
+            self.render_current()
 
     def previous_page(self):
         if self.current_pdf and self.current_page > 0:
-            self.current_page -= 1
-            self.execute(self.display_page)
+            self.page_list.setCurrentRow(self.current_page - 1)
 
     def next_page(self):
-        if (
-            self.current_pdf
-            and self.current_page < self.total_pages - 1
-        ):
-            self.current_page += 1
-            self.execute(self.display_page)
+        if self.current_pdf and self.current_page + 1 < self.total_pages:
+            self.page_list.setCurrentRow(self.current_page + 1)
 
-    def choose_pdf(self, title="Select PDF"):
-        return QFileDialog.getOpenFileName(
-            self, title, "", "PDF (*.pdf)"
-        )[0]
-
-    def choose_output(self, title="Save PDF"):
-        return QFileDialog.getSaveFileName(
-            self, title, "", "PDF (*.pdf)"
-        )[0]
+    def require_document(self):
+        if not self.current_pdf:
+            QMessageBox.information(self, "Open a PDF", "Open a PDF document first.")
+            return False
+        return True
 
     def rotate_current_page(self):
-        if not self.current_pdf:
-            QMessageBox.information(
-                self, "Rotate", "Open a PDF first."
-            )
+        if not self.require_document():
             return
+        output = self.save_pdf("Save rotated copy")
+        if output:
+            source, index = self.current_pdf, self.current_page
+            self.run_job(lambda: PDFEngine.rotate_page(source, output, index, 90),
+                         lambda result: self.done("Rotated PDF saved", result), "Rotating page")
 
-        output = self.choose_output("Save Rotated PDF")
-
-        if not output:
+    def save_reordered(self):
+        if not self.require_document():
             return
+        order = [self.page_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.page_list.count())]
+        output = self.save_pdf("Save reordered copy")
+        if output:
+            source = self.current_pdf
+            self.run_job(lambda: PDFEngine.reorder_pages(source, output, order),
+                         lambda result: self.done("Reordered PDF saved", result), "Saving page order")
 
-        result = self.execute(
-            lambda: PDFEngine.rotate_page(
-                self.current_pdf,
-                output,
-                self.current_page
-            )
-        )
-
-        if result is None:
+    def delete_selected_pages(self):
+        if not self.require_document():
             return
-
-        QMessageBox.information(
-            self, "Success", "Rotated PDF saved."
-        )
+        selected = sorted({item.data(Qt.ItemDataRole.UserRole) for item in self.page_list.selectedItems()})
+        if not selected:
+            QMessageBox.information(self, "Select pages", "Select one or more page thumbnails first.")
+            return
+        output = self.save_pdf("Save copy without selected pages")
+        if output:
+            source = self.current_pdf
+            self.run_job(lambda: PDFEngine.delete_pages(source, output, selected),
+                         lambda result: self.done("Pages removed", result), "Removing pages")
 
     def merge_pdf(self):
-        files, _ = QFileDialog.getOpenFileNames(
-            self, "Select PDFs", "",
-            "PDF Files (*.pdf)"
-        )
-
+        files = QFileDialog.getOpenFileNames(self, "Select PDFs to merge", "", "PDF (*.pdf)")[0]
         if len(files) < 2:
             return
-
-        output = self.choose_output("Save Merged PDF")
-
+        output = self.save_pdf("Save merged PDF")
         if output:
-            result = self.execute(
-                lambda: PDFEngine.merge_pdfs(files, output)
-            )
-
-            if result is None:
-                return
-
-            record_operation("merge", files, output)
-            QMessageBox.information(
-                self, "Success", "PDF files merged."
-            )
+            self.run_job(lambda: PDFEngine.merge_pdfs(files, output),
+                         lambda result: self.done("Merge complete", result), "Merging PDFs")
 
     def split_pdf(self):
         source = self.choose_pdf()
-
-        if not source:
-            return
-
-        folder = QFileDialog.getExistingDirectory(
-            self, "Select Output Folder"
-        )
-
-        if folder:
-            result = self.execute(
-                lambda: PDFEngine.split_pdf(source, folder)
-            )
-
-            if result is not None:
-                record_operation("split", source, folder)
-                QMessageBox.information(
-                    self, "Success",
-                    f"Created {len(result)} PDF pages."
-                )
-
-    def extract_text(self):
-        source = self.choose_pdf()
-
-        if not source:
-            return
-
-        output, _ = QFileDialog.getSaveFileName(
-            self, "Save Extracted Text", "",
-            "Text Files (*.txt)"
-        )
-
-        if not output:
-            return
-
-        def operation():
-            text = PDFEngine.extract_text(source)
-
-            Path(output).write_text(
-                text,
-                encoding="utf-8"
-            )
-
-            record_operation("text extraction", source, output)
-
-            QMessageBox.information(
-                self, "Success", "Text extraction completed."
-            )
-
-        self.execute(operation)
-
-    def convert_pdf_images(self):
-        source = self.choose_pdf()
-
-        if not source:
-            return
-
-        folder = QFileDialog.getExistingDirectory(
-            self, "Output Folder"
-        )
-
-        if not folder:
-            return
-
-        result = self.execute(
-            lambda: PDFEngine.pdf_to_images(source, folder)
-        )
-
-        if result is not None:
-            record_operation("PDF to images", source, folder)
-
-            QMessageBox.information(
-                self, "Success",
-                f"Created {len(result)} images."
-            )
-
-    def images_to_pdf(self):
-        images, _ = QFileDialog.getOpenFileNames(
-            self,
-            "Select Images",
-            "",
-            "Images (*.png *.jpg *.jpeg *.bmp *.tiff)"
-        )
-
-        if not images:
-            return
-
-        output = self.choose_output("Save PDF")
-
-        if not output:
-            return
-
-        result = self.execute(
-            lambda: PDFEngine.images_to_pdf(images, output)
-        )
-
-        if result is not None:
-            record_operation("images to PDF", images, output)
-
-            QMessageBox.information(
-                self, "Success", "PDF created successfully."
-            )
+        folder = self.choose_folder() if source else ""
+        if source and folder:
+            self.run_job(lambda: PDFEngine.split_pdf(source, folder),
+                         lambda results: self.done("Split complete", f"Created {len(results)} PDFs in {folder}"),
+                         "Splitting PDF")
 
     def compress_pdf(self):
         source = self.choose_pdf()
+        output = self.save_pdf("Save optimized PDF") if source else ""
+        if source and output:
+            self.run_job(lambda: PDFEngine.compress_pdf(source, output),
+                         lambda result: self.done("Compression complete", result), "Compressing PDF")
 
-        if not source:
-            return
+    def convert_pdf_images(self):
+        source = self.choose_pdf()
+        folder = self.choose_folder("Choose image output folder") if source else ""
+        if source and folder:
+            self.run_job(lambda: PDFEngine.pdf_to_images(source, folder),
+                         lambda results: self.done("Export complete", f"Created {len(results)} PNG images."),
+                         "Rendering PDF pages")
 
-        output = self.choose_output("Save Compressed PDF")
+    def images_to_pdf(self):
+        images = QFileDialog.getOpenFileNames(self, "Select images", "", "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)")[0]
+        output = self.save_pdf("Save image PDF") if images else ""
+        if images and output:
+            self.run_job(lambda: PDFEngine.images_to_pdf(images, output),
+                         lambda result: self.done("PDF created", result), "Creating PDF")
 
-        if not output:
-            return
-
-        result = self.execute(
-            lambda: PDFEngine.compress_pdf(source, output)
-        )
-
-        if result is not None:
-            record_operation("compression", source, output)
-
-            QMessageBox.information(
-                self, "Success", "PDF compression completed."
-            )
-
-    def batch_convert(self):
-        files, _ = QFileDialog.getOpenFileNames(
-            self, "Select PDFs", "", "PDF (*.pdf)"
-        )
-
-        if not files:
-            return
-
-        folder = QFileDialog.getExistingDirectory(
-            self, "Output Folder"
-        )
-
-        if not folder:
-            return
-
-        def operation():
-            completed = 0
-
-            for file in files:
-                destination = (
-                    Path(folder) / Path(file).stem
-                )
-
-                PDFEngine.pdf_to_images(
-                    file, destination
-                )
-
-                completed += 1
-
-            return completed
-
-        completed = self.execute(operation)
-
-        if completed is not None:
-            record_operation("batch conversion", files, folder)
-
-            QMessageBox.information(
-                self, "Batch Processing",
-                f"Processed {completed} documents."
-            )
-
-    def batch_compress(self):
-        files, _ = QFileDialog.getOpenFileNames(
-            self, "Select PDFs", "", "PDF (*.pdf)"
-        )
-
-        if not files:
-            return
-
-        folder = QFileDialog.getExistingDirectory(
-            self, "Output Folder"
-        )
-
-        if not folder:
-            return
-
-        def operation():
-            completed = 0
-
-            for file in files:
-                destination = (
-                    Path(folder) / f"{Path(file).stem}_compressed.pdf"
-                )
-
-                PDFEngine.compress_pdf(file, destination)
-                completed += 1
-
-            return completed
-
-        completed = self.execute(operation)
-
-        if completed is not None:
-            QMessageBox.information(
-                self, "Batch Compression",
-                f"Compressed {completed} documents."
-            )
-
-    def searchable_pdf(self):
-        if not OCREngine.check_tesseract():
-            QMessageBox.warning(
-                self,
-                "OCR unavailable",
-                "Install Tesseract OCR before using this feature."
-            )
-            return
-
-        source = self.choose_pdf("Select Scanned PDF")
-
-        if not source:
-            return
-
-        output = self.choose_output("Save Searchable PDF")
-
-        if not output:
-            return
-
-        result = self.execute(
-            lambda: OCREngine.create_searchable_pdf(
-                source, output
-            )
-        )
-
-        if result is not None:
-            record_operation("OCR", source, output)
-
-            QMessageBox.information(
-                self, "Success",
-                "Searchable PDF created."
-            )
-
-    def image_ocr(self):
-        source, _ = QFileDialog.getOpenFileName(
-            self,
-            "Select Image",
-            "",
-            "Images (*.png *.jpg *.jpeg *.bmp *.tiff)"
-        )
-
-        if not source:
-            return
-
-        if not OCREngine.check_tesseract():
-            QMessageBox.warning(
-                self, "OCR unavailable",
-                "Tesseract OCR is not installed."
-            )
-            return
-
-        def operation():
-            text = OCREngine.extract_image_text(source)
-
-            output, _ = QFileDialog.getSaveFileName(
-                self, "Save OCR Text", "",
-                "Text Files (*.txt)"
-            )
-
-            if output:
-                Path(output).write_text(
-                    text,
-                    encoding="utf-8"
-                )
-
-        self.execute(operation)
+    def extract_text(self):
+        source = self.choose_pdf("Select PDF for text extraction")
+        output = QFileDialog.getSaveFileName(self, "Save extracted text", "", "Text (*.txt)")[0] if source else ""
+        if source and output:
+            def extract():
+                Path(output).write_text(PDFEngine.extract_text(source), encoding="utf-8")
+                return output
+            self.run_job(extract, lambda result: self.done("Text extracted", result), "Extracting text")
 
     def protect_pdf(self):
-        source = self.choose_pdf()
-
+        source = self.choose_pdf("Select PDF to protect")
         if not source:
             return
-
-        password, accepted = QInputDialog.getText(
-            self,
-            "PDF Security",
-            "Enter document password:"
-        )
-
-        if not accepted or not password:
+        password, accepted = QInputDialog.getText(self, "PDF encryption", "Password (minimum 4 characters):", QLineEdit.EchoMode.Password)
+        if not accepted:
             return
+        output = self.save_pdf("Save encrypted PDF")
+        if output:
+            self.run_job(lambda: PDFEngine.protect_pdf(source, output, password),
+                         lambda result: self.done("Protected PDF saved", result), "Encrypting PDF")
 
-        output = self.choose_output("Save Protected PDF")
+    def refresh_ocr(self):
+        if OCREngine.check_tesseract():
+            langs = OCREngine.available_languages()
+            self.ocr_status.setText("Tesseract is ready. Installed languages: " + ", ".join(langs[:15]))
+            self.language.clear()
+            for lang in langs:
+                self.language.addItem(lang, lang)
+        else:
+            self.ocr_status.setText("Tesseract was not detected. Install the Tesseract desktop application and language data to enable OCR. Other PDF tools remain available.")
 
-        if not output:
+    def searchable_pdf(self):
+        source = self.choose_pdf("Select scanned PDF")
+        output = self.save_pdf("Save searchable PDF") if source else ""
+        lang = self.language.currentData() or "eng"
+        if source and output:
+            self.run_job(lambda: OCREngine.create_searchable_pdf(source, output, lang),
+                         lambda result: self.done("Searchable PDF created", result), "Running OCR")
+
+    def image_ocr(self):
+        source = QFileDialog.getOpenFileName(self, "Select image", "", "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)")[0]
+        output = QFileDialog.getSaveFileName(self, "Save OCR text", "", "Text (*.txt)")[0] if source else ""
+        lang = self.language.currentData() or "eng"
+        if source and output:
+            def work():
+                Path(output).write_text(OCREngine.extract_image_text(source, lang), encoding="utf-8")
+                return output
+            self.run_job(work, lambda result: self.done("OCR complete", result), "Recognizing image")
+
+    def batch_convert(self):
+        files = QFileDialog.getOpenFileNames(self, "Select PDFs", "", "PDF (*.pdf)")[0]
+        folder = self.choose_folder("Batch output folder") if files else ""
+        if not files or not folder:
             return
+        def work():
+            good, bad = [], []
+            for file in files:
+                try:
+                    result = PDFEngine.pdf_to_images(file, Path(folder) / Path(file).stem)
+                    good.append((file, len(result)))
+                except Exception as exc:
+                    bad.append((file, str(exc)))
+            return good, bad
+        def report(result):
+            good, bad = result
+            record_operation("batch PDF to images", files, folder, "partial" if bad else "completed")
+            QMessageBox.information(self, "Batch results",
+                f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
+                "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
+        self.run_job(work, report, "Batch converting")
 
-        result = self.execute(
-            lambda: PDFEngine.protect_pdf(
-                source, output, password
+    def batch_compress(self):
+        files = QFileDialog.getOpenFileNames(self, "Select PDFs", "", "PDF (*.pdf)")[0]
+        folder = self.choose_folder("Batch output folder") if files else ""
+        if not files or not folder:
+            return
+        def work():
+            good, bad = [], []
+            for file in files:
+                try:
+                    dest = Path(folder) / f"{Path(file).stem}_compressed.pdf"
+                    PDFEngine.compress_pdf(file, dest)
+                    good.append(str(dest))
+                except Exception as exc:
+                    bad.append((file, str(exc)))
+            return good, bad
+        def report(result):
+            good, bad = result
+            record_operation("batch compression", files, folder, "partial" if bad else "completed")
+            QMessageBox.information(self, "Batch results",
+                f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
+                "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
+        self.run_job(work, report, "Batch compressing")
+
+    def refresh_recent(self):
+        if not hasattr(self, "recent"):
+            return
+        self.recent.clear()
+        for row in get_recent_documents(15):
+            item = QListWidgetItem(f"{row['filename']}  •  {row['action']}")
+            item.setData(Qt.ItemDataRole.UserRole, row["filepath"])
+            self.recent.addItem(item)
+
+    def dragEnterEvent(self, event: QDragEnterEvent):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event: QDropEvent):
+        for url in event.mimeData().urls():
+            path = url.toLocalFile()
+            if path.lower().endswith(".pdf"):
+                self.open_pdf(path)
+                event.acceptProposedAction()
+                return
+        event.ignore()
+
+    def closeEvent(self, event):
+        if self.runner.active_job_ids():
+            choice = QMessageBox.question(
+                self, "Operations running",
+                "Wait for document operations to finish before closing?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes
             )
-        )
-
-        if result is not None:
-            record_operation("password protection", source, output)
-
-            QMessageBox.information(
-                self, "Security",
-                "Protected PDF saved."
-            )
+            if choice == QMessageBox.StandardButton.No:
+                event.ignore()
+                return
+            self.runner.wait_for_done(-1)
+        event.accept()
