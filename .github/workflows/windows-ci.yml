@@ -36,7 +36,7 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q main.py core ui tests
       - name: Build Windows application
-        run: pyinstaller --clean --noconfirm Quillora.spec
+        run: python -m PyInstaller --clean --noconfirm Quillora.spec
       - name: Upload packaged build
         uses: actions/upload-artifact@v4
         with:
