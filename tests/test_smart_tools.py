@@ -175,3 +175,26 @@ def test_verapdf_validation_requires_installed_cli(tmp_path, monkeypatch):
     monkeypatch.setattr("core.smart_tools.shutil.which", lambda name: None)
     with pytest.raises(FileNotFoundError, match="veraPDF"):
         SmartPDF.validate_conformance(source, "ua1")
+
+
+def test_verapdf_batch_launcher_uses_windows_shell_command(tmp_path, monkeypatch):
+    import subprocess
+    source = tmp_path / "sample.pdf"
+    make_pdf(source)
+    monkeypatch.setattr("core.smart_tools.shutil.which", lambda name: "C:/Tools/verapdf.bat")
+    monkeypatch.setattr("core.smart_tools.os.name", "nt")
+    captured = {}
+    class Result:
+        stdout = '<report><jobs><job><validationReport profileName="PDF/A-2b" isCompliant="true"/></job></jobs></report>'
+        stderr = ""
+        returncode = 0
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured.update(kwargs)
+        return Result()
+    monkeypatch.setattr("core.smart_tools.subprocess.run", fake_run)
+    result = SmartPDF.validate_conformance(source, "2b")
+    assert result["compliant"] is True
+    assert captured["shell"] is True
+    assert isinstance(captured["command"], str)
+    assert "verapdf.bat" in captured["command"]
