@@ -27,6 +27,7 @@ from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
 from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
 from core.layout_editor import replace_text_with_style, replace_embedded_image
+from core.annotations import add_highlight, add_note
 from core.form_builder import create_advanced_form, fill_advanced_form, validate_advanced_form
 from core.workers import TaskRunner
 
@@ -312,6 +313,8 @@ class MainWindow(QMainWindow):
             ("fa6s.code-compare", "Compare documents", "Find page-by-page selectable-text changes.", self.compare_documents),
             ("fa6s.images", "Visual comparison", "Render both PDFs and save difference images.", self.visual_compare_documents),
             ("fa6s.file-zipper", "Image compression", "Downsample and recompress embedded images; review quality.", self.compress_pdf_images),
+            ("fa6s.highlighter", "Highlight area", "Add a review highlight to a page region.", self.highlight_pdf_area),
+            ("fa6s.note-sticky", "Add note", "Attach a reviewer note to a page.", self.add_pdf_note),
             ("fa6s.pen-to-square", "Replace text", "Retain approximate original text style; inspect edited layout.", self.replace_pdf_text),
             ("fa6s.image", "Replace embedded image", "Replace an image resource while retaining its placement geometry.", self.replace_pdf_image),
             ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field),
@@ -1222,6 +1225,63 @@ class MainWindow(QMainWindow):
             lines = [f"{key}: {value}" for key, value in metadata.items() if value]
             QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
         self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
+
+    def highlight_pdf_area(self):
+        source = self.choose_pdf("Select PDF to annotate")
+        if not source:
+            return
+        page, ok = QInputDialog.getInt(self, "Highlight area", "Page number (1-based):", 1, 1, 100000)
+        if not ok:
+            return
+        coords, ok = QInputDialog.getText(
+            self, "Highlight area", "Rectangle as x0,y0,x1,y1 in PDF points:"
+        )
+        if not ok:
+            return
+        try:
+            rect = tuple(float(value.strip()) for value in coords.split(","))
+            if len(rect) != 4:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid rectangle", "Enter four comma-separated numbers, e.g. 72,100,240,130.")
+            return
+        output = self.save_pdf("Save highlighted PDF")
+        if output:
+            self.run_job(
+                lambda: add_highlight(source, output, page - 1, rect),
+                lambda result: self.done("Highlight added", {"path": str(result)}),
+                "Adding highlight"
+            )
+
+    def add_pdf_note(self):
+        source = self.choose_pdf("Select PDF to annotate")
+        if not source:
+            return
+        page, ok = QInputDialog.getInt(self, "Add note", "Page number (1-based):", 1, 1, 100000)
+        if not ok:
+            return
+        coords, ok = QInputDialog.getText(
+            self, "Add note", "Position as x,y in PDF points:"
+        )
+        if not ok:
+            return
+        try:
+            point = tuple(float(value.strip()) for value in coords.split(","))
+            if len(point) != 2:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid position", "Enter two comma-separated numbers, e.g. 72,100.")
+            return
+        note, ok = QInputDialog.getMultiLineText(self, "Add note", "Reviewer note:")
+        if not ok or not note.strip():
+            return
+        output = self.save_pdf("Save annotated PDF")
+        if output:
+            self.run_job(
+                lambda: add_note(source, output, page - 1, point, note),
+                lambda result: self.done("Note added", {"path": str(result)}),
+                "Adding note"
+            )
 
     def refresh_recent(self):
         if not hasattr(self, "recent"):
