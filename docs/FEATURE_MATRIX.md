@@ -32,7 +32,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Cloud real-time co-editing | Not implemented: no live simultaneous editing, hosted identity/permissions service or conflict-free collaborative editor |
 | Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
 | Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; skips soft-mask images and reports processed/skipped counts; review quality |
-| Batch jobs with per-file reports and cancellation | Partial; batch conversion and compression are available |
+| Batch jobs with per-file reports and cancellation | Implemented for batch PDF-to-image conversion and compression; cancellation stops before the next file and preserves completed outputs |
 | Automatic recovery from unreadable/corrupt PDFs | Best-effort only; no tool can guarantee recovery of every damaged file |
 | Office document round-trip editing | Partial: Office-to-PDF and PDF-to-DOCX are available; fidelity-guaranteed PDF-to-Office round trips are not |
 | Real-time cloud co-editing and hosted e-sign workflows | Not implemented; WebDAV sharing and review-comment sidecars are available, but there is no live co-authoring or hosted identity service |
