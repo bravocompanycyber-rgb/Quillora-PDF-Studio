@@ -1,15 +1,17 @@
-"""Rotating UTF-8 application logging."""
+"""Non-persistent application logging.
+
+Document paths, filenames, extracted text and exception traces can be sensitive.
+Quillora therefore does not create log files or persist diagnostic details.
+The application may still use Python logging APIs without writing to disk.
+"""
 import logging
-from logging.handlers import RotatingFileHandler
-from core.config import LOG_PATH
+
 
 def get_logger(name="quillora"):
     logger = logging.getLogger(name)
     if not logger.handlers:
-        logger.setLevel(logging.INFO)
-        formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s")
-        handler = RotatingFileHandler(LOG_PATH, maxBytes=2_000_000, backupCount=5, encoding="utf-8")
-        handler.setFormatter(formatter)
-        logger.addHandler(handler)
-        logger.propagate = False
+        logger.addHandler(logging.NullHandler())
+    # Do not forward application records to root handlers which may write them
+    # to files or external collectors configured by the host environment.
+    logger.propagate = False
     return logger
