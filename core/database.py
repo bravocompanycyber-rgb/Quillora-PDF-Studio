@@ -38,7 +38,9 @@ def initialize_database():
         try:
             connection.execute("PRAGMA secure_delete = ON")
             connection.execute("PRAGMA foreign_keys = OFF")
-            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            journal_mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+            if journal_mode == "wal":
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             objects = connection.execute(
                 "SELECT type, name FROM sqlite_master "
                 "WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
@@ -50,7 +52,8 @@ def initialize_database():
             connection.commit()
             connection.execute("VACUUM")
             connection.commit()
-            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            if journal_mode == "wal":
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             connection.close()
     for suffix in ("", "-wal", "-shm"):
