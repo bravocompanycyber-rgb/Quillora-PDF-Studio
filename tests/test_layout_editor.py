@@ -1,7 +1,8 @@
 import fitz
 import pytest
 
-from core.layout_editor import (replace_embedded_image, replace_text_with_style,\n                                list_image_placements, replace_image_placement)
+from core.layout_editor import (replace_embedded_image, replace_text_with_style,
+                                list_image_placements, replace_image_placement)
 
 
 def make_pdf(path, text="Original title"):
