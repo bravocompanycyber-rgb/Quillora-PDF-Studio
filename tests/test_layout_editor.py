@@ -100,3 +100,31 @@ def test_replace_image_placement_rejects_invalid_index(tmp_path):
     with pytest.raises(IndexError):
         replace_image_placement(source, output, 0, 9, image)
     assert not output.exists()
+
+
+
+def test_single_placement_replacement_removes_old_pixels_and_preserves_other_use(tmp_path):
+    from PIL import Image
+
+    source, output = tmp_path / "source.pdf", tmp_path / "edited.pdf"
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+    Image.new("RGB", (40, 40), "red").save(first)
+    Image.new("RGB", (40, 40), "blue").save(second)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 120, 120), filename=str(first))
+    page.insert_image(fitz.Rect(180, 20, 280, 120), filename=str(first))
+    doc.save(source)
+    doc.close()
+
+    original = source.read_bytes()
+    replace_image_placement(source, output, 0, 0, second)
+
+    assert source.read_bytes() == original
+    with fitz.open(output) as edited:
+        pix = edited[0].get_pixmap(alpha=False)
+        replaced_pixel = pix.pixel(70, 70)
+        untouched_pixel = pix.pixel(230, 70)
+        assert replaced_pixel[2] > replaced_pixel[0]  # blue replacement
+        assert untouched_pixel[0] > untouched_pixel[2]  # original second placement remains red
+        assert len(edited[0].get_image_info(xrefs=True)) == 2
