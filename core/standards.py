@@ -14,10 +14,11 @@ from pathlib import Path
 import fitz
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+from core.bundled_tools import bundled_executable
 
 
 def pdfa_converter_status():
-    return shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs")
+    return (bundled_executable("ghostscript", "bin", "gswin64c.exe") or shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs"))
 
 
 def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
