@@ -102,7 +102,7 @@ def remediate_pdfua_metadata(source, output, title, language):
 
 def _structure_tree_audit(doc, struct_root_value):
     """Walk indirect structure elements and collect semantic tag counts."""
-    references = re.findall(r"(\\d+)\\s+\\d+\\s+R", str(struct_root_value or ""))
+    references = re.findall(r"(\d+)\s+\d+\s+R", str(struct_root_value or ""))
     stack = [int(value) for value in references]
     visited = set()
     tags = []
@@ -124,7 +124,7 @@ def _structure_tree_audit(doc, struct_root_value):
             child_type, child_value = doc.xref_get_key(xref, "K")
             if child_type in {"array", "xref", "dict"}:
                 stack.extend(int(value) for value in re.findall(
-                    r"(\\d+)\\s+\\d+\\s+R", str(child_value)
+                    r"(\d+)\s+\d+\s+R", str(child_value)
                 ))
         except Exception:
             continue
