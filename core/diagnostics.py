@@ -37,6 +37,8 @@ def _required_application_files() -> tuple[str, ...]:
 
 def cleanup_application_temp() -> dict:
     """Remove only Quillora-owned temporary entries; never follow symlinks."""
+    if TEMP_DIR.is_symlink():
+        return {"removed": 0, "failures": ["Refusing to clean a symbolic-link temporary directory."]}
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     removed = 0
     failures = []
