@@ -32,21 +32,30 @@ def get_connection():
 def initialize_database():
     """Keep only the preferences table and purge legacy document history."""
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    purged_legacy_history = False
     with get_connection() as connection:
         connection.execute("PRAGMA secure_delete = ON")
-        connection.execute("DROP TABLE IF EXISTS documents")
-        connection.execute("DROP TABLE IF EXISTS processing_history")
+        existing = {
+            row["name"] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        for table in ("documents", "processing_history"):
+            if table in existing:
+                connection.execute(f"DROP TABLE {table}")
+                purged_legacy_history = True
         connection.execute("""
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT
             )
         """)
-    # VACUUM reclaims deleted pages; checkpoint removes the old WAL contents.
-    with sqlite3.connect(str(DATABASE_PATH), timeout=20) as connection:
-        connection.execute("PRAGMA secure_delete = ON")
-        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        connection.execute("VACUUM")
+    # Reclaim legacy history pages only when a migration actually removed them.
+    if purged_legacy_history:
+        with sqlite3.connect(str(DATABASE_PATH), timeout=20) as connection:
+            connection.execute("PRAGMA secure_delete = ON")
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            connection.execute("VACUUM")
 
 
 def record_document(filename, filepath, action="opened"):
