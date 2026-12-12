@@ -1,0 +1,52 @@
+# Quillora PDF Studio — Help & FAQ
+
+## Getting started
+
+**How do I install Quillora on another Windows computer?**
+Install 64-bit Python 3.11 or 3.12 and the Python Launcher. Copy or clone the repository, then double-click `setup.bat` once. It creates an isolated `.venv`, installs every Python dependency listed in the requirements files, and runs the tests. After setup, double-click `start.bat`.
+
+**Does Quillora require an internet connection?**
+The application processes documents locally. Internet is needed for first-time dependency installation and for optional online resources. Once dependencies are installed, core PDF operations run offline.
+
+**Where are my settings, history and logs stored?**
+Application data is stored in the local `data` and `logs` folders. Do not delete these folders while the application is running.
+
+## PDF files
+
+**Can Quillora merge, split, rotate, reorder and compress PDFs?**
+Yes. These are local PDF-engine operations. Compression is structural optimization; it cannot guarantee a smaller file if the original is already optimized or contains compressed images.
+
+**Can I delete pages without changing the original?**
+Save the result to a different output file. Quillora's engine rejects source/output path equality and refuses to create a zero-page PDF.
+
+**Why does a PDF fail to open?**
+It may be damaged, encrypted, incomplete, or not actually a PDF. Try opening it in another trusted reader and check the application log.
+
+**Does password protection encrypt the document?**
+The PDF security operation uses AES-256 encryption. Keep the password somewhere safe; losing it may make the protected document inaccessible.
+
+## OCR
+
+**Why is OCR unavailable after installing Quillora?**
+Tesseract is a separate native application, not a Python package. Install Tesseract for Windows and its language data, then restart Quillora. The Python package `pytesseract` is only a connector to that executable.
+
+**Can I OCR documents in languages other than English?**
+Yes, if the matching Tesseract language data is installed. The OCR language list is determined by the installed language packs.
+
+**Does OCR preserve the exact appearance of the original?**
+Searchable OCR output may differ from the source. Keep the original scan and compare the OCR result before relying on it.
+
+## Troubleshooting
+
+**The application does not start.**
+Run `setup.bat` again. If it still fails, open `logs\quillora.log` and include the final traceback when reporting the issue.
+
+**A library installation fails.**
+Confirm Python is 64-bit 3.11 or 3.12, then check internet access and run `setup.bat` again. Avoid installing packages into the system Python; Quillora uses its own virtual environment.
+
+**Where do I report a bug?**
+Open an issue in the Quillora PDF Studio GitHub repository. Include Windows version, Python version, steps to reproduce and relevant log output. Never attach confidential documents or passwords.
+
+## Feature boundaries
+
+Quillora is designed to keep document processing local. Cloud collaboration, remote e-signature delivery, legally trusted certificate workflows, PDF JavaScript execution, PDF portfolio editing, advanced accessibility remediation and fidelity-guaranteed Office round-tripping require additional dedicated engineering and validation. Do not assume those functions are available unless they are explicitly listed as implemented in the current release notes.
