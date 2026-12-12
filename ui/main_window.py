@@ -1277,7 +1277,15 @@ class MainWindow(QMainWindow):
         if not source:
             return
         def show(report):
-            lines = [f"File: {report['file']}", "Automated compliance claim: NO", report["note"], ""]
+            lines = [f"File: {report['file']}", "Automated compliance claim: NO"]
+            if report.get("structure_tags"):
+                counts = ", ".join(
+                    f"{tag}: {count}" for tag, count in sorted(report["structure_tags"].items())
+                )
+                lines.append("Semantic structure tags: " + counts)
+            else:
+                lines.append("Semantic structure tags: none detected")
+            lines.extend(["", report["note"], ""])
             for item in report["findings"]:
                 lines.append(f"[{item['severity'].upper()}] {item['issue']}")
                 lines.append("  Action: " + item["action"])
