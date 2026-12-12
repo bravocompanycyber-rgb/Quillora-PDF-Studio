@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
 pyside = collect_all("PySide6")
@@ -12,7 +13,8 @@ docx = collect_all("docx")
 keyring = collect_all("keyring")
 requests = collect_all("requests")
 
-datas = pyside[0] + fitz[0] + tess[0] + icons[0] + markdown[0] + pyhanko[0] + certvalidator[0] + docx[0] + keyring[0] + requests[0] + [("assets", "assets"), ("docs", "docs")]
+vendor_data = [(str(Path("vendor")), "vendor")] if Path("vendor").is_dir() else []
+datas = pyside[0] + fitz[0] + tess[0] + icons[0] + markdown[0] + pyhanko[0] + certvalidator[0] + docx[0] + keyring[0] + requests[0] + [("assets", "assets"), ("docs", "docs")] + vendor_data
 binaries = pyside[1] + fitz[1] + tess[1] + icons[1] + markdown[1] + pyhanko[1] + certvalidator[1] + docx[1] + keyring[1] + requests[1]
 hiddenimports = pyside[2] + fitz[2] + tess[2] + icons[2] + markdown[2] + pyhanko[2] + certvalidator[2] + docx[2] + keyring[2] + requests[2]
 
