@@ -9,10 +9,12 @@ markdown = collect_all("markdown")
 pyhanko = collect_all("pyhanko")
 certvalidator = collect_all("pyhanko_certvalidator")
 docx = collect_all("docx")
+keyring = collect_all("keyring")
+requests = collect_all("requests")
 
-datas = pyside[0] + fitz[0] + tess[0] + icons[0] + markdown[0] + pyhanko[0] + certvalidator[0] + docx[0] + [("assets", "assets"), ("docs", "docs")]
-binaries = pyside[1] + fitz[1] + tess[1] + icons[1] + markdown[1] + pyhanko[1] + certvalidator[1] + docx[1]
-hiddenimports = pyside[2] + fitz[2] + tess[2] + icons[2] + markdown[2] + pyhanko[2] + certvalidator[2] + docx[2]
+datas = pyside[0] + fitz[0] + tess[0] + icons[0] + markdown[0] + pyhanko[0] + certvalidator[0] + docx[0] + keyring[0] + requests[0] + [("assets", "assets"), ("docs", "docs")]
+binaries = pyside[1] + fitz[1] + tess[1] + icons[1] + markdown[1] + pyhanko[1] + certvalidator[1] + docx[1] + keyring[1] + requests[1]
+hiddenimports = pyside[2] + fitz[2] + tess[2] + icons[2] + markdown[2] + pyhanko[2] + certvalidator[2] + docx[2] + keyring[2] + requests[2]
 
 a = Analysis(["main.py"], pathex=[], binaries=binaries, datas=datas,
              hiddenimports=hiddenimports, hookspath=[], hooksconfig={},
