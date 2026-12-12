@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import re
 from pathlib import Path
 
 import fitz
@@ -65,6 +66,39 @@ def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
             "message": "Conversion completed. Run veraPDF validation before relying on conformance."}
 
 
+def remediate_pdfua_metadata(source, output, title, language):
+    """Apply document title and catalog language; does not create semantic tags."""
+    source = validate_input_file(source, suffixes=(".pdf",))
+    destination = validate_destination(source, output)
+    title = str(title).strip()
+    language = str(language).strip()
+    if not title or len(title) > 300:
+        raise ValueError("Document title must contain 1–300 characters.")
+    if not re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*", language):
+        raise ValueError("Enter a valid BCP 47 language tag, such as en-US or sw-KE.")
+    with fitz.open(source) as doc:
+        if doc.needs_pass:
+            raise ValueError("Unlock the PDF before accessibility remediation.")
+        metadata = dict(doc.metadata or {})
+        metadata["title"] = title
+        doc.set_metadata(metadata)
+        doc.xref_set_key(doc.pdf_catalog(), "Lang", "(" + language + ")")
+        with atomic_output_path(destination) as temporary:
+            doc.save(temporary, garbage=4, deflate=True)
+    return {
+        "path": destination,
+        "title": title,
+        "language": language,
+        "remaining": [
+            "Create and verify a semantic structure tree with correct roles.",
+            "Review logical reading order and headings.",
+            "Associate table headers and form controls with labels.",
+            "Add meaningful alternative descriptions and mark decorative images.",
+            "Validate with veraPDF and complete human accessibility review.",
+        ],
+    }
+
+
 def accessibility_preflight(source):
     """Return a practical PDF/UA remediation checklist, not a compliance claim."""
     source = validate_input_file(source, suffixes=(".pdf",))
@@ -73,8 +107,13 @@ def accessibility_preflight(source):
         metadata = doc.metadata or {}
         if not metadata.get("title"):
             findings.append({"severity": "high", "issue": "Missing document title", "action": "Set a meaningful title in document properties."})
-        if not metadata.get("language"):
-            findings.append({"severity": "high", "issue": "Missing document language", "action": "Set the primary language using an accessibility-aware PDF authoring tool."})
+        catalog = doc.pdf_catalog()
+        lang_type, lang_value = doc.xref_get_key(catalog, "Lang")
+        if lang_type == "null" or not lang_value:
+            findings.append({"severity": "high", "issue": "Missing catalog document language", "action": "Use the metadata remediation tool to set a BCP 47 language tag."})
+        struct_type, _ = doc.xref_get_key(catalog, "StructTreeRoot")
+        if struct_type == "null":
+            findings.append({"severity": "critical", "issue": "No tagged structure tree detected", "action": "Remediate with a tagged-PDF authoring tool; title/language metadata alone cannot create semantic tags."})
         if not doc.get_toc():
             findings.append({"severity": "medium", "issue": "No document outline", "action": "Add a logical bookmark/heading outline where appropriate."})
         for number, page in enumerate(doc, start=1):
