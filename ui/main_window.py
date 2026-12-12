@@ -25,7 +25,7 @@ from core.pdf_engine import PDFEngine
 from core.smart_tools import SmartPDF
 from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
-from core.standards import convert_to_pdfa, accessibility_preflight
+from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
 from core.layout_editor import replace_text_with_style, replace_embedded_image
 from core.form_builder import create_advanced_form, fill_advanced_form, validate_advanced_form
 from core.workers import TaskRunner
@@ -369,6 +369,7 @@ class MainWindow(QMainWindow):
         l.addWidget(ActionCard("fa6s.shield-halved", "Verify signatures", "Inspect signature integrity and certificate trust.", self.verify_document_signatures))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Convert to PDF/A", "Use Ghostscript and an ICC profile; validate with veraPDF.", self.convert_pdfa))
         l.addWidget(ActionCard("fa6s.universal-access", "PDF/UA accessibility preflight", "Find common accessibility issues and remediation actions.", self.pdfua_preflight))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Fix PDF accessibility metadata", "Set document title and catalog language in a separate copy.", self.remediate_pdfua_metadata_ui))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
         note = QLabel("Keep passwords and private certificates secure. Signature integrity and certificate trust are reported separately. PDF/UA requires semantic tagging, reading-order checks and human review; an automated preflight is not a compliance certificate.")
         note.setObjectName("Muted")
@@ -1058,6 +1059,29 @@ class MainWindow(QMainWindow):
                     "Conversion is not proof of conformance. Run the PDF/A validator and review any reported failures.")
             self.run_job(lambda: convert_to_pdfa(source, output, icc, profile), show,
                          "Converting PDF to archival format")
+
+    def remediate_pdfua_metadata_ui(self):
+        source = self.choose_pdf("Select PDF for metadata remediation")
+        if not source:
+            return
+        title, accepted = QInputDialog.getText(self, "Accessibility metadata", "Meaningful document title:")
+        if not accepted or not title.strip():
+            return
+        language, accepted = QInputDialog.getText(self, "Accessibility metadata", "Primary language (BCP 47, e.g. en-US or sw-KE):")
+        if not accepted or not language.strip():
+            return
+        output = self.save_pdf("Save metadata-remediated PDF")
+        if not output:
+            return
+        def show(result):
+            QMessageBox.information(
+                self, "Metadata updated",
+                f"Output: {result['path']}\nTitle: {result['title']}\nLanguage: {result['language']}\n\n"
+                "This only fixes document title and language metadata. It does not create semantic tags or prove PDF/UA conformance. "
+                "Run accessibility preflight and complete the remaining checklist."
+            )
+        self.run_job(lambda: remediate_pdfua_metadata(source, output, title, language),
+                     show, "Remediating PDF accessibility metadata")
 
     def pdfua_preflight(self):
         source = self.choose_pdf("Select PDF for accessibility preflight")
