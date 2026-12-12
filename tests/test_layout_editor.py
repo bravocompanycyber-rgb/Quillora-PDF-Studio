@@ -128,3 +128,24 @@ def test_single_placement_replacement_removes_old_pixels_and_preserves_other_use
         assert replaced_pixel[2] > replaced_pixel[0]  # blue replacement
         assert untouched_pixel[0] > untouched_pixel[2]  # original second placement remains red
         assert len(edited[0].get_image_info(xrefs=True)) == 2
+
+
+
+def test_single_placement_replacement_refuses_overlapping_images(tmp_path):
+    from PIL import Image
+
+    source, output = tmp_path / "overlap.pdf", tmp_path / "edited.pdf"
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+    Image.new("RGB", (40, 40), "red").save(first)
+    Image.new("RGB", (40, 40), "blue").save(second)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 140, 140), filename=str(first))
+    page.insert_image(fitz.Rect(80, 80, 180, 180), filename=str(second))
+    doc.save(source)
+    doc.close()
+
+    with pytest.raises(ValueError, match="overlaps another image placement"):
+        replace_image_placement(source, output, 0, 0, second)
+    assert source.exists()
+    assert not output.exists()
