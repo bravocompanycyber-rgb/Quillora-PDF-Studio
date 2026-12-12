@@ -64,7 +64,7 @@ See docs/FEATURE_MATRIX.md for feature coverage, docs/FAQ.md for troubleshooting
 
 ## Data and privacy
 
-Quillora processes PDFs locally and does not upload documents or send telemetry. Document names, file paths and processing history are not persisted; legacy history tables are removed during startup migration. Application logs are disabled. The local SQLite database is reserved for non-document preferences only. Generated files are written only to the destination you choose (the default output folder is Documents\\Quillora Output). Temporary processing files are cleaned up after operations, and the self-repair tool only cleans Quillora's own temporary directory. Windows, antivirus, backup software and other programs may independently index or copy files; keep sensitive documents in folders controlled by you.
+Quillora processes PDFs locally and does not upload documents or send telemetry. Document names, file paths and processing history are not persisted; legacy history tables are removed during startup migration. Application logs are disabled. Quillora does not maintain a persistent document database or recent-file history. Generated files are written only to the destination you choose (the default output folder is Documents\\Quillora Output). Temporary processing files are cleaned up after operations, and the self-repair tool only cleans Quillora's own temporary directory. Windows, antivirus, backup software and other programs may independently index or copy files; keep sensitive documents in folders controlled by you.
 
 ## OCR dependency
 
