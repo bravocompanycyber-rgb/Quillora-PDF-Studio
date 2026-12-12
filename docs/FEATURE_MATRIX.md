@@ -61,8 +61,8 @@ PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercia
 ## Privacy and local data handling
 
 - No document upload or telemetry is performed by local processing workflows.
-- Document names, absolute paths, extracted text and operation history are not written to the application database.
-- Startup removes legacy document/history tables from earlier versions and vacuums the database only when migration is required.
+- Document names, absolute paths, extracted text and operation history are not written to persistent application storage.
+- Startup removes the legacy SQLite database, including document/history tables and its WAL/SHM sidecars; no persistent document database is used.
 - Application logging uses a non-persistent NullHandler; diagnostic exception details are not written to Quillora log files.
 - Self-repair clears only the application-owned temporary directory. It does not delete source PDFs or files in user-selected output folders.
 - WebDAV sharing remains an explicit user-initiated feature; it is not used by background processing or startup.
