@@ -89,3 +89,27 @@ It checks the Python runtime, required libraries, app folders, database and proj
 
 **Can Quillora convert a file to PDF/A or PDF/UA?**
 Quillora can validate a selected PDF/A or PDF/UA profile when the separate veraPDF command-line tool is installed and available on PATH. It does not currently convert or remediate a PDF to meet those standards. PDF/UA also requires human accessibility review beyond automated checks.
+
+
+## Signing, advanced forms and standards
+
+**How do I sign a PDF with a digital certificate?**
+Use Document Security → Certificate digital signature and select a PKCS#12 certificate file (.p12/.pfx). The certificate password is requested for the signing operation and is not saved by Quillora. A self-signed certificate can produce a cryptographically verifiable signature but is not automatically trusted by recipients. Ask the relevant certificate issuer or organisation which trust chain they require.
+
+**What does signature verification mean?**
+Quillora reports signature integrity/cryptographic validity separately from certificate trust. To establish trust, provide the relevant trusted CA certificate(s). An intact signature does not by itself establish the signer's identity or legal acceptance in every jurisdiction.
+
+**How do I create a multi-field form with rules?**
+Use the Advanced form builder and select a JSON template. A sample is in `examples/advanced_form_template.json`; sample values are in `examples/form_values.json`. Field rectangles use PDF points and page numbers start at 1. The rules engine supports required values, regular-expression format checks, length limits, numeric ranges, allowed choices and safe decimal calculations. Rules are embedded in the output PDF as JSON.
+
+**Does Quillora run PDF JavaScript?**
+No. Arbitrary embedded PDF JavaScript is intentionally not executed. This avoids running untrusted document code. Form behaviour is implemented with a limited, data-only rules and calculations format.
+
+**Can I edit text and images while preserving the original layout?**
+Text replacement approximates the original text size, colour and basic style, but exact font embedding, kerning, complex scripts and line wrapping are not guaranteed. Image replacement retains the PDF image resource's placement geometry; if that resource is shared, all uses of it change together. Inspect every page before distributing the edited PDF.
+
+**How do I create PDF/A?**
+Install Ghostscript separately, select a suitable RGB ICC profile, then use Document Security → Convert to PDF/A. The current converter targets PDF/A-1b, PDF/A-2b or PDF/A-3b only. Install veraPDF separately and run Validate PDF/A or PDF/UA on the output. Conversion alone is not proof of conformance.
+
+**Does PDF/UA preflight automatically make a PDF accessible?**
+No. It reports common issues and suggested actions. Semantic tags, logical reading order, table header relationships, form labels and meaningful alternative descriptions require remediation in an accessibility-aware authoring workflow and human review. A clean preflight is not a PDF/UA compliance certificate.
