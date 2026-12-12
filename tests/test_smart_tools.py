@@ -156,6 +156,7 @@ def test_environment_repair_preserves_existing_user_files():
 
 def test_verapdf_validation_parses_compliance_report(tmp_path, monkeypatch):
     import subprocess
+    from pathlib import Path
     source = tmp_path / "sample.pdf"
     make_pdf(source)
     monkeypatch.setattr("core.smart_tools.shutil.which", lambda name: "verapdf.exe")
@@ -163,10 +164,17 @@ def test_verapdf_validation_parses_compliance_report(tmp_path, monkeypatch):
         stdout = '<report><jobs><job><validationReport profileName="PDF/A-2b" isCompliant="true" statement="Compliant"/></job></jobs></report>'
         stderr = ""
         returncode = 0
-    monkeypatch.setattr("core.smart_tools.subprocess.run", lambda *args, **kwargs: Result())
+    captured = {}
+    def fake_run(*args, **kwargs):
+        captured.update(kwargs)
+        return Result()
+    monkeypatch.setattr("core.smart_tools.subprocess.run", fake_run)
     result = SmartPDF.validate_conformance(source, "2b")
     assert result["compliant"] is True
     assert result["results"][0]["profile"] == "PDF/A-2b"
+    assert "-Duser.home=" in captured["env"]["JAVA_TOOL_OPTIONS"]
+    assert not Path(captured["env"]["APPDATA"]).exists()
+    assert not Path(captured["env"]["LOCALAPPDATA"]).exists()
 
 
 def test_verapdf_validation_requires_installed_cli(tmp_path, monkeypatch):
