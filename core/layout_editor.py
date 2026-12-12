@@ -53,17 +53,27 @@ def replace_text_with_style(source, output, old_text, new_text):
             page.apply_redactions(images=0, graphics=0, text=0)
             page = doc.reload_page(page)
             for rect in matches:
-                expanded = fitz.Rect(rect.x0, rect.y0, max(rect.x1, rect.x0 + 4), max(rect.y1, rect.y0 + size * 1.5))
-                result = page.insert_textbox(
-                    expanded, new_text, fontname=font, fontsize=size,
-                    color=rgb, align=0, overlay=True,
-                )
-                if result < 0:
-                    # A larger box prevents clipping; it may overlap nearby content.
-                    expanded.x1 = min(page.rect.x1 - 8, expanded.x0 + max(rect.width * 1.8, 160))
-                    expanded.y1 = min(page.rect.y1 - 8, expanded.y0 + size * 2.5)
-                    page.insert_textbox(expanded, new_text, fontname=font,
-                                        fontsize=size, color=rgb, align=0, overlay=True)
+                # Expand modestly into the available line area, then reduce font
+                # size until the replacement fits instead of silently clipping it.
+                width = min(page.rect.x1 - 12, max(rect.width * 1.5, rect.width + 24))
+                height = min(page.rect.y1 - 12, max(rect.height * 2.2, size * 2.2))
+                expanded = fitz.Rect(rect.x0, rect.y0, rect.x0 + width, rect.y0 + height)
+                fitted = False
+                trial_size = size
+                while trial_size >= 6:
+                    spare = page.insert_textbox(
+                        expanded, new_text, fontname=font, fontsize=trial_size,
+                        color=rgb, align=0, overlay=True,
+                    )
+                    if spare >= 0:
+                        fitted = True
+                        break
+                    trial_size = round(trial_size - 0.75, 2)
+                if not fitted:
+                    raise ValueError(
+                        "Replacement text does not fit safely in the available page area. "
+                        "Use shorter text or edit the source document."
+                    )
                 replacements += 1
         if not replacements:
             raise ValueError("The phrase was not found in selectable PDF text.")
