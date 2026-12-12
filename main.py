@@ -21,6 +21,7 @@ logger = get_logger()
 def main():
     if "--self-test" in sys.argv:
         try:
+            from ui.main_window import MainWindow as _MainWindow  # verify UI imports in the packaged runtime
             from core.diagnostics import run_diagnostics
             report = run_diagnostics()
             print(json.dumps(report, ensure_ascii=False, indent=2))
