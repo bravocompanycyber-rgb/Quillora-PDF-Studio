@@ -1,25 +1,26 @@
-"""Privacy-first local settings storage.
+"""Ephemeral compatibility storage; Quillora does not persist document history.
 
-Quillora deliberately does not persist document names, paths, operation history,
-or document-derived metadata. Older versions created history tables; startup
-removes those tables and vacuums the database to purge their stored records.
-Only non-document application preferences may be stored in the settings table.
+Older releases stored document names, absolute paths and processing history in
+SQLite. Startup securely deletes those application-owned tables as far as
+SQLite's secure-delete and VACUUM mechanisms allow, then removes the database,
+WAL and shared-memory files. Compatibility connection APIs use in-memory
+SQLite only.
 """
 from contextlib import contextmanager
 import sqlite3
+from pathlib import Path
 
 from core.config import DATABASE_PATH
 
 
 @contextmanager
 def get_connection():
-    connection = sqlite3.connect(str(DATABASE_PATH), timeout=20)
+    """Provide a per-call in-memory connection for legacy callers."""
+    connection = sqlite3.connect(":memory:", timeout=5)
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 20000")
         connection.execute("PRAGMA secure_delete = ON")
-        connection.execute("PRAGMA journal_mode = WAL")
         yield connection
         connection.commit()
     except Exception:
@@ -30,32 +31,36 @@ def get_connection():
 
 
 def initialize_database():
-    """Keep only the preferences table and purge legacy document history."""
+    """Purge any persistent database created by earlier Quillora versions."""
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    purged_legacy_history = False
-    with get_connection() as connection:
-        connection.execute("PRAGMA secure_delete = ON")
-        existing = {
-            row["name"] for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            )
-        }
-        for table in ("documents", "processing_history"):
-            if table in existing:
-                connection.execute(f"DROP TABLE {table}")
-                purged_legacy_history = True
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT
-            )
-        """)
-    # Reclaim legacy history pages only when a migration actually removed them.
-    if purged_legacy_history:
-        with sqlite3.connect(str(DATABASE_PATH), timeout=20) as connection:
+    if DATABASE_PATH.exists():
+        connection = sqlite3.connect(str(DATABASE_PATH), timeout=20)
+        try:
             connection.execute("PRAGMA secure_delete = ON")
+            connection.execute("PRAGMA foreign_keys = OFF")
             connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            objects = connection.execute(
+                "SELECT type, name FROM sqlite_master "
+                "WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+            for object_type, name in objects:
+                escaped = str(name).replace('"', '""')
+                keyword = "TABLE" if object_type == "table" else "VIEW"
+                connection.execute(f'DROP {keyword} IF EXISTS "{escaped}"')
+            connection.commit()
             connection.execute("VACUUM")
+            connection.commit()
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            connection.close()
+    for suffix in ("", "-wal", "-shm"):
+        candidate = Path(str(DATABASE_PATH) + suffix)
+        try:
+            candidate.unlink(missing_ok=True)
+        except OSError:
+            # Leave an explicit diagnostic failure for a locked database rather
+            # than silently claiming that the legacy store was removed.
+            raise
 
 
 def record_document(filename, filepath, action="opened"):
