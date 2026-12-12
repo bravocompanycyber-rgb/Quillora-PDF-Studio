@@ -35,12 +35,14 @@ if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt
 if errorlevel 1 goto failed
 
-".venv\Scripts\python.exe" -c "import fitz, PIL, pytesseract, qtawesome; from PySide6.QtWidgets import QApplication; print('Runtime libraries verified.')"
+".venv\Scripts\python.exe" -c "import fitz, PIL, pytesseract, qtawesome, docx, requests, keyring, pyhanko; from PySide6.QtWidgets import QApplication; print('Runtime libraries verified.')"
 if errorlevel 1 goto failed
 
 echo.
 echo Setup completed successfully.
-echo Tesseract OCR is optional and must be installed separately.
+echo Optional: install Tesseract for OCR and LibreOffice for Office conversion.
+echo Ghostscript, an ICC profile and veraPDF are needed for PDF/A workflows.
+echo An HTTPS WebDAV account is needed for remote sharing.
 echo Use start.bat to launch Quillora.
 pause
 exit /b 0
