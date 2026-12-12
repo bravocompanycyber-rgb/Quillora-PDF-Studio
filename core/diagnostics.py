@@ -1,5 +1,6 @@
-"""Non-destructive health checks and safe local-environment recovery."""
+"""Local diagnostics and bounded self-repair for the packaged application."""
 from __future__ import annotations
+
 import importlib
 import platform
 import shutil
@@ -7,15 +8,54 @@ import sqlite3
 import sys
 import tempfile
 from pathlib import Path
+
 from core.config import DATA_DIR, DATABASE_PATH, LOG_DIR, OUTPUT_DIR, TEMP_DIR
 from core.database import initialize_database
 from core.logger import get_logger
 
+
+def _application_root() -> Path:
+    """Return the source root or PyInstaller's bundled resource directory."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    return Path(__file__).resolve().parents[1]
+
+
+def _required_application_files() -> tuple[str, ...]:
+    # Source-only setup scripts and requirements are intentionally not bundled.
+    if getattr(sys, "frozen", False):
+        return ("assets/logo.ico", "docs/FAQ.md")
+    return ("main.py", "requirements.txt", "start.bat", "assets/logo.ico")
+
+
+def cleanup_application_temp() -> dict:
+    """Remove only Quillora-owned temporary entries; never follow symlinks."""
+    TEMP_DIR.mkdir(parents=True, exist_ok=True)
+    removed = 0
+    failures = []
+    for item in TEMP_DIR.iterdir():
+        try:
+            if item.is_symlink() or item.is_file():
+                item.unlink()
+            elif item.is_dir():
+                shutil.rmtree(item)
+            else:
+                continue
+            removed += 1
+        except OSError as exc:
+            failures.append(f"{item.name}: {type(exc).__name__}")
+    return {"removed": removed, "failures": failures}
+
+
 def run_diagnostics():
     checks = []
     supported = sys.version_info[:2] in ((3, 11), (3, 12)) and sys.maxsize > 2**32
-    checks.append({"name": "Python runtime", "ok": supported,
-                   "detail": f"{platform.python_version()} / {platform.architecture()[0]}", "optional": False})
+    checks.append({
+        "name": "Embedded application runtime" if getattr(sys, "frozen", False) else "Python runtime",
+        "ok": supported,
+        "detail": f"{platform.python_version()} / {platform.architecture()[0]}",
+        "optional": False,
+    })
     for module, label in (("fitz", "PyMuPDF"), ("PIL", "Pillow"),
                           ("PySide6", "Qt for Python"), ("qtawesome", "QtAwesome"),
                           ("pytesseract", "pytesseract")):
@@ -28,9 +68,9 @@ def run_diagnostics():
                            "detail": f"{type(exc).__name__}: {exc}", "optional": False})
     tesseract = shutil.which("tesseract")
     checks.append({"name": "Tesseract OCR", "ok": bool(tesseract),
-                   "detail": tesseract or "Not installed; OCR is unavailable.",
+                   "detail": tesseract or "Not bundled or installed; OCR is unavailable.",
                    "optional": True})
-    for label, path in (("Application data", DATA_DIR), ("Logs", LOG_DIR),
+    for label, path in (("Application data", DATA_DIR), ("Logs folder", LOG_DIR),
                         ("Output folder", OUTPUT_DIR), ("Temporary files", TEMP_DIR)):
         try:
             path.mkdir(parents=True, exist_ok=True)
@@ -39,31 +79,43 @@ def run_diagnostics():
             checks.append({"name": label, "ok": True, "detail": str(path), "optional": False})
         except Exception as exc:
             checks.append({"name": label, "ok": False,
-                           "detail": f"{path}: {type(exc).__name__}: {exc}", "optional": False})
+                           "detail": f"{type(exc).__name__}: {exc}", "optional": False})
     try:
         initialize_database()
         with sqlite3.connect(str(DATABASE_PATH), timeout=5) as connection:
-            connection.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-        checks.append({"name": "Local database", "ok": True, "detail": str(DATABASE_PATH), "optional": False})
+            tables = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+        if tables - {"settings"}:
+            raise RuntimeError("Unexpected persistent database tables were found.")
+        checks.append({"name": "Privacy-safe local database", "ok": True,
+                       "detail": "Only non-document application settings are permitted.", "optional": False})
     except Exception as exc:
-        checks.append({"name": "Local database", "ok": False,
+        checks.append({"name": "Privacy-safe local database", "ok": False,
                        "detail": f"{type(exc).__name__}: {exc}", "optional": False})
-    root = Path(__file__).resolve().parents[1]
-    missing = [name for name in ("main.py", "requirements.txt", "start.bat", "assets/logo.ico")
-               if not (root / name).is_file()]
+    root = _application_root()
+    missing = [name for name in _required_application_files() if not (root / name).is_file()]
     checks.append({"name": "Application files", "ok": not missing,
-                   "detail": "All required files are present." if not missing else "Missing: " + ", ".join(missing),
+                   "detail": "Required files are present." if not missing else "Missing: " + ", ".join(missing),
                    "optional": False})
     failed = [item for item in checks if not item["ok"] and not item["optional"]]
     return {"healthy": not failed, "checks": checks, "failed_count": len(failed),
             "optional_warnings": sum(1 for item in checks if not item["ok"] and item["optional"])}
+
 
 def repair_local_environment():
     repaired = []
     for path in (DATA_DIR, LOG_DIR, OUTPUT_DIR, TEMP_DIR):
         path.mkdir(parents=True, exist_ok=True)
         repaired.append(str(path))
+    cleanup = cleanup_application_temp()
     initialize_database()
     get_logger("quillora.diagnostics").info("Local environment self-repair completed.")
-    return {"success": True, "repaired": repaired, "database": str(DATABASE_PATH),
-            "message": "Application folders and database schema verified. Existing user files were preserved."}
+    return {
+        "success": not cleanup["failures"],
+        "repaired": repaired,
+        "temporary_items_removed": cleanup["removed"],
+        "cleanup_failures": cleanup["failures"],
+        "database": str(DATABASE_PATH),
+        "message": "Application folders and privacy-safe database were verified. Only Quillora's own temporary files were cleaned; user documents were not touched.",
+    }
