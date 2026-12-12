@@ -275,12 +275,15 @@ class SmartPDF:
     @staticmethod
     def create_form_field(source, output, page_number, field_name, field_type,
                           x0, y0, x1, y1, label=""):
-        """Add one AcroForm field to an existing PDF page."""
+        """Add a labelled AcroForm field to an existing PDF page."""
         source = SmartPDF._source(source)
         destination = validate_destination(source, output)
         name = str(field_name).strip()
+        label = str(label or name).strip()
         if not name or len(name) > 100:
             raise ValueError("Field name must contain 1–100 characters.")
+        if len(label) > 200:
+            raise ValueError("Field label must not exceed 200 characters.")
         types = {
             "text": fitz.PDF_WIDGET_TYPE_TEXT,
             "checkbox": fitz.PDF_WIDGET_TYPE_CHECKBOX,
@@ -291,6 +294,14 @@ class SmartPDF:
         with fitz.open(str(source)) as doc:
             if doc.needs_pass:
                 raise ValueError("Unlock the PDF before creating form fields.")
+            existing_names = {
+                widget.field_name
+                for page in doc
+                for widget in (page.widgets() or [])
+                if widget.field_name
+            }
+            if name in existing_names:
+                raise ValueError(f"A form field named '{name}' already exists.")
             index = int(page_number) - 1
             if not 0 <= index < len(doc):
                 raise IndexError("Choose a valid 1-based page number.")
@@ -302,7 +313,7 @@ class SmartPDF:
             widget.field_name = name
             widget.field_type = types[field_type]
             widget.rect = rect
-            widget.field_label = str(label or name)[:200]
+            widget.field_label = label
             if field_type == "choice":
                 widget.choice_values = ["Option 1", "Option 2", "Option 3"]
                 widget.field_value = "Option 1"
@@ -313,6 +324,16 @@ class SmartPDF:
             page.add_widget(widget)
             with atomic_output_path(destination) as temporary:
                 doc.save(str(temporary), garbage=4, deflate=True)
+                with fitz.open(str(temporary)) as check:
+                    if len(check) != len(doc):
+                        raise RuntimeError("Created form failed page-count verification.")
+                    names = {
+                        item.field_name
+                        for check_page in check
+                        for item in (check_page.widgets() or [])
+                    }
+                    if name not in names:
+                        raise RuntimeError("Created form field was not preserved in the output.")
         return destination
 
 
@@ -459,15 +480,22 @@ class SmartPDF:
 
     @staticmethod
     def fill_form_fields(source, output, values):
-        """Fill existing AcroForm fields by exact field name and save a separate copy."""
+        """Fill existing AcroForm fields, validate values and verify the saved copy."""
         source = SmartPDF._source(source)
         destination = validate_destination(source, output)
         if not isinstance(values, dict) or not values:
             raise ValueError("Provide at least one form field value.")
-        normalized = {str(key).strip(): value for key, value in values.items()}
-        if any(not key or len(key) > 200 for key in normalized):
-            raise ValueError("Form field names must contain 1–200 characters.")
-        updated, missing = [], []
+        normalized = {}
+        for key, value in values.items():
+            name = str(key).strip()
+            if not name or len(name) > 200:
+                raise ValueError("Form field names must contain 1–200 characters.")
+            if name in normalized:
+                raise ValueError(f"Duplicate form field value supplied for '{name}'.")
+            normalized[name] = value
+
+        updated = []
+        expected_types = {}
         with fitz.open(str(source)) as doc:
             if doc.needs_pass:
                 raise ValueError("Unlock the PDF before filling form fields.")
@@ -478,29 +506,71 @@ class SmartPDF:
                         continue
                     value = normalized[name]
                     if widget.field_type == fitz.PDF_WIDGET_TYPE_TEXT:
-                        widget.field_value = str(value)
+                        text_value = "" if value is None else str(value)
+                        if len(text_value) > 10000:
+                            raise ValueError(f"Value for '{name}' is too long.")
+                        max_length = int(getattr(widget, "text_maxlen", 0) or 0)
+                        if max_length and len(text_value) > max_length:
+                            raise ValueError(
+                                f"Value for '{name}' exceeds its {max_length}-character field limit."
+                            )
+                        widget.field_value = text_value
+                        expected_types[name] = "text"
                     elif widget.field_type == fitz.PDF_WIDGET_TYPE_CHECKBOX:
                         if isinstance(value, bool):
-                            widget.field_value = widget.on_state() if value else "Off"
+                            checked = value
                         else:
-                            raw = str(value).strip()
-                            allowed = {"off", "false", "0", "no"}
-                            widget.field_value = "Off" if raw.lower() in allowed else widget.on_state()
+                            raw = str(value).strip().casefold()
+                            on_state = str(widget.on_state() or "Yes")
+                            if raw in {"off", "false", "0", "no", ""}:
+                                checked = False
+                            elif raw in {"on", "true", "1", "yes", on_state.casefold()}:
+                                checked = True
+                            else:
+                                raise ValueError(
+                                    f"Use a clear checked/unchecked value for checkbox '{name}'."
+                                )
+                        widget.field_value = widget.on_state() if checked else "Off"
+                        expected_types[name] = "checkbox"
+                        normalized[name] = checked
                     elif widget.field_type in (fitz.PDF_WIDGET_TYPE_COMBOBOX, fitz.PDF_WIDGET_TYPE_LISTBOX):
                         choice = str(value)
                         choices = list(widget.choice_values or [])
                         if choice not in choices:
                             raise ValueError(f"'{choice}' is not an allowed choice for field '{name}'.")
                         widget.field_value = choice
+                        expected_types[name] = "choice"
                     else:
                         raise ValueError(f"Unsupported field type for '{name}'.")
                     widget.update()
                     updated.append(name)
+
             missing = sorted(set(normalized) - set(updated))
             if missing:
                 raise ValueError("Unknown form field(s): " + ", ".join(missing))
             with atomic_output_path(destination) as temporary:
                 doc.save(str(temporary), garbage=4, deflate=True)
+                persisted = {}
+                with fitz.open(str(temporary)) as check:
+                    if len(check) != len(doc):
+                        raise RuntimeError("Filled form failed page-count verification.")
+                    for check_page in check:
+                        for item in check_page.widgets() or []:
+                            if item.field_name in normalized:
+                                persisted[item.field_name] = item.field_value
+                for name, expected in normalized.items():
+                    if name not in persisted:
+                        raise RuntimeError(f"Filled field '{name}' was not preserved.")
+                    kind = expected_types.get(name)
+                    actual = persisted[name]
+                    if kind == "text" and str(actual or "") != str(expected or ""):
+                        raise RuntimeError(f"Filled value for '{name}' failed verification.")
+                    if kind == "choice" and str(actual) != str(expected):
+                        raise RuntimeError(f"Selected option for '{name}' failed verification.")
+                    if kind == "checkbox":
+                        actual_checked = str(actual).casefold() not in {"off", "false", "0", ""}
+                        if actual_checked != bool(expected):
+                            raise RuntimeError(f"Checkbox '{name}' failed verification.")
         return {"path": destination, "updated_fields": updated, "updated_count": len(updated)}
 
 
