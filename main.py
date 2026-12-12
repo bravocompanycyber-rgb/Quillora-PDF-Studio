@@ -9,6 +9,11 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from core.config import APP_NAME, COMPANY, ASSETS_DIR
 from core.database import initialize_database
 from core.logger import get_logger
+from core.bundled_tools import configure_bundled_tools
+
+# Resolve bundled native utilities before the UI imports their adapters.
+configure_bundled_tools()
+
 from ui.main_window import MainWindow
 
 logger = get_logger()
