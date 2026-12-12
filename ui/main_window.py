@@ -366,7 +366,7 @@ class MainWindow(QMainWindow):
         l.addWidget(self.heading("Document Security", "Protect local PDF copies with encryption."))
         l.addWidget(ActionCard("fa6s.lock", "Password-protect PDF", "Apply AES-256 encryption to a new output copy.", self.protect_pdf))
         l.addWidget(ActionCard("fa6s.file-signature", "Certificate digital signature", "Sign a PDF with a PKCS#12 certificate.", self.certificate_sign_document))
-        l.addWidget(ActionCard("fa6s.shield-check", "Verify signatures", "Inspect signature integrity and certificate trust.", self.verify_document_signatures))
+        l.addWidget(ActionCard("fa6s.shield-halved", "Verify signatures", "Inspect signature integrity and certificate trust.", self.verify_document_signatures))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Convert to PDF/A", "Use Ghostscript and an ICC profile; validate with veraPDF.", self.convert_pdfa))
         l.addWidget(ActionCard("fa6s.universal-access", "PDF/UA accessibility preflight", "Find common accessibility issues and remediation actions.", self.pdfua_preflight))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
