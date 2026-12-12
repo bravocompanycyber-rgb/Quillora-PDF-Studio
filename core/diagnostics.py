@@ -12,6 +12,7 @@ from pathlib import Path
 from core.config import DATA_DIR, DATABASE_PATH, LOG_DIR, OUTPUT_DIR, TEMP_DIR
 from core.database import initialize_database
 from core.logger import get_logger
+from core.bundled_tools import bundled_executable
 
 
 def _application_root() -> Path:
@@ -24,7 +25,14 @@ def _application_root() -> Path:
 def _required_application_files() -> tuple[str, ...]:
     # Source-only setup scripts and requirements are intentionally not bundled.
     if getattr(sys, "frozen", False):
-        return ("assets/logo.ico", "docs/FAQ.md")
+        return (
+            "assets/logo.ico", "docs/FAQ.md",
+            "vendor/tesseract/tesseract.exe",
+            "vendor/ghostscript/bin/gswin64c.exe",
+            "vendor/libreoffice/program/soffice.exe",
+            "vendor/java/bin/java.exe",
+            "vendor/verapdf/bin/verapdf.bat",
+        )
     return ("main.py", "requirements.txt", "start.bat", "assets/logo.ico")
 
 
@@ -66,10 +74,21 @@ def run_diagnostics():
         except Exception as exc:
             checks.append({"name": label, "ok": False,
                            "detail": f"{type(exc).__name__}: {exc}", "optional": False})
-    tesseract = shutil.which("tesseract")
-    checks.append({"name": "Tesseract OCR", "ok": bool(tesseract),
-                   "detail": tesseract or "Not bundled or installed; OCR is unavailable.",
-                   "optional": True})
+    frozen = bool(getattr(sys, "frozen", False))
+    native_tools = (
+        ("Tesseract OCR", bundled_executable("tesseract", "tesseract.exe") or shutil.which("tesseract")),
+        ("Ghostscript PDF/A", bundled_executable("ghostscript", "bin", "gswin64c.exe") or shutil.which("gswin64c")),
+        ("LibreOffice conversion", bundled_executable("libreoffice", "program", "soffice.exe") or shutil.which("soffice")),
+        ("veraPDF conformance", bundled_executable("verapdf", "bin", "verapdf.bat") or shutil.which("verapdf.bat") or shutil.which("verapdf")),
+        ("Java runtime for veraPDF", bundled_executable("java", "bin", "java.exe") or shutil.which("java")),
+    )
+    for label, executable in native_tools:
+        checks.append({
+            "name": label,
+            "ok": bool(executable),
+            "detail": executable or "Required native tool is not available.",
+            "optional": not frozen,
+        })
     for label, path in (("Application data", DATA_DIR), ("Logs folder", LOG_DIR),
                         ("Output folder", OUTPUT_DIR), ("Temporary files", TEMP_DIR)):
         try:
