@@ -20,6 +20,10 @@ from core.safe_io import atomic_output_path, validate_destination, validate_inpu
 from core.bundled_tools import bundled_executable
 
 
+class _PasswordProtectedPDF(ValueError):
+    pass
+
+
 class SmartPDF:
     """Defensive PDF maintenance operations."""
 
@@ -87,9 +91,7 @@ class SmartPDF:
         try:
             with fitz.open(str(source)) as doc:
                 if doc.needs_pass:
-                    raise ValueError("Unlock the PDF before attempting repair.")
-                if len(doc) == 0:
-                    raise ValueError("The PDF has no pages and cannot be repaired automatically.")
+                    raise _PasswordProtectedPDF("Unlock the PDF before attempting repair.")
                 with atomic_output_path(destination) as temporary:
                     doc.save(
                         str(temporary), garbage=4, deflate=True, clean=True,
@@ -99,8 +101,7 @@ class SmartPDF:
                         if check.needs_pass or len(check) == 0 or len(check) != len(doc):
                             raise RuntimeError("The structural rewrite failed PDF verification.")
             return destination
-        except ValueError:
-            # Password protection and explicit user-input errors are not corruption.
+        except _PasswordProtectedPDF:
             raise
         except Exception as exc:
             mupdf_error = exc
