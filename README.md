@@ -9,6 +9,8 @@ Quillora PDF Studio is a Windows desktop application for viewing, organizing, co
 - Windows 10 or Windows 11, 64-bit
 - Python 3.11 or 3.12, 64-bit, with the Python Launcher
 - Internet connection for first-time package installation
+- LibreOffice (optional) for Office conversion and tagged PDF/UA export
+- An HTTPS WebDAV server/account (optional) for remote sharing and review comments
 - Tesseract OCR for OCR features (optional native dependency, installed separately)
 
 ## Install on a new computer
@@ -47,10 +49,10 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - Smart lossless structural compression plus optional lossy embedded-image downsampling/recompression with measured size-change reports
 - Document health inspection, best-effort repair, selectable-text comparison and rendered visual comparison with difference images
 - Style-aware searchable-text replacement (approximate font/size/colour), embedded image resource replacement, AcroForm creation/filling and JSON-driven multi-field forms with safe validation/calculation rules
-- PDF-to-editable-DOCX reconstruction and Office/ODF-to-PDF conversion through optional LibreOffice
+- PDF-to-editable-DOCX reconstruction and Office/ODF-to-PDF conversion and tagged PDF/UA candidate export through optional LibreOffice
 - Optional HTTPS WebDAV shared workspace with OS-keyring credentials, ETag-protected uploads, downloads and shared review comments
 - PKCS#12 certificate-backed PDF signing and signature integrity/trust verification
-- PDF/A-1b/2b/3b conversion through optional Ghostscript plus veraPDF validation; PDF/UA accessibility preflight and remediation checklist
+- PDF/A-1b/2b/3b conversion through optional Ghostscript plus veraPDF validation; PDF/UA preflight, metadata repair and tagged PDF/UA candidate export from semantically structured Word/Writer files
 - AES-256 password-protected PDF output
 - Local Tesseract image OCR and searchable-PDF creation
 - Background task execution for document rendering and processing
