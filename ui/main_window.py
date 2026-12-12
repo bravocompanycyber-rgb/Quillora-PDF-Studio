@@ -714,7 +714,13 @@ class MainWindow(QMainWindow):
                 if cancel_event.is_set():
                     break
                 try:
-                    result = PDFEngine.pdf_to_images(file, Path(folder) / Path(file).stem)
+                    base = Path(folder) / Path(file).stem
+                    target = base
+                    suffix = 2
+                    while target.exists():
+                        target = Path(f"{base}_{suffix}")
+                        suffix += 1
+                    result = PDFEngine.pdf_to_images(file, target)
                     good.append((file, len(result)))
                 except Exception as exc:
                     bad.append((file, str(exc)))
@@ -745,6 +751,10 @@ class MainWindow(QMainWindow):
                     break
                 try:
                     dest = Path(folder) / f"{Path(file).stem}_compressed.pdf"
+                    suffix = 2
+                    while dest.exists():
+                        dest = Path(folder) / f"{Path(file).stem}_compressed_{suffix}.pdf"
+                        suffix += 1
                     PDFEngine.compress_pdf(file, dest)
                     good.append(str(dest))
                 except Exception as exc:
