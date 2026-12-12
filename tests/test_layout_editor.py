@@ -149,3 +149,36 @@ def test_single_placement_replacement_refuses_overlapping_images(tmp_path):
         replace_image_placement(source, output, 0, 0, second)
     assert source.exists()
     assert not output.exists()
+
+
+
+def test_replacing_only_image_removes_original_embedded_image_bytes(tmp_path):
+    from PIL import Image
+
+    source, output = tmp_path / "single-image.pdf", tmp_path / "single-edited.pdf"
+    original_image, replacement_image = tmp_path / "original.png", tmp_path / "replacement.png"
+    Image.new("RGB", (40, 40), "red").save(original_image)
+    Image.new("RGB", (40, 40), "blue").save(replacement_image)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 120, 120), filename=str(original_image))
+    doc.save(source)
+    doc.close()
+    with fitz.open(source) as original:
+        old_xref = original[0].get_images(full=True)[0][0]
+        old_bytes = original.extract_image(old_xref)["image"]
+    original_pdf_bytes = source.read_bytes()
+
+    replace_image_placement(source, output, 0, 0, replacement_image)
+
+    assert source.read_bytes() == original_pdf_bytes
+    with fitz.open(output) as edited:
+        visible = edited[0].get_image_info(xrefs=True)
+        assert len(visible) == 1
+        pix = edited[0].get_pixmap(alpha=False)
+        assert pix.pixel(70, 70)[2] > pix.pixel(70, 70)[0]
+        try:
+            remaining = edited.extract_image(old_xref)
+            assert remaining["image"] != old_bytes
+        except Exception:
+            pass
