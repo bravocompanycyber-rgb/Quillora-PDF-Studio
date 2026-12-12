@@ -36,6 +36,15 @@ The runtime and development dependency manifests are:
 
 Before making a release, generate a complete dependency inventory for the exact environment used to build the application, verify each direct and transitive dependency licence, include applicable notices, and record the exact package versions. Do not assume that a public GitHub repository alone grants redistribution rights for bundled dependencies.
 
+### Additional direct dependencies
+
+- python-docx: MIT licence.
+- requests: Apache License 2.0.
+- keyring: MIT licence.
+- LibreOffice is an optional separately installed native application. Review its current distribution and licence notices if you choose to bundle it; Quillora does not bundle LibreOffice.
+
+Preserve the notices for the exact versions included in a packaged build. Verify transitive dependency licences as part of the release inventory.
+
 ## Release gate
 
 Do not publish a proprietary commercial binary until the PyMuPDF and Qt licensing choices have been resolved and documented. This is a software compliance checkpoint, not legal advice.
