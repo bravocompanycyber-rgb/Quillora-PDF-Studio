@@ -249,6 +249,7 @@ def replace_image_placement(source, output, page_number, placement_index, replac
         placements = page.get_image_info(xrefs=True)
         if not 0 <= placement_index < len(placements):
             raise IndexError("Invalid image placement number.")
+        selected_xref = int(placements[placement_index].get("xref", 0) or 0)
         rect = fitz.Rect(placements[placement_index].get("bbox", (0, 0, 0, 0))) & page.rect
         if rect.is_empty:
             raise ValueError("The selected image placement has no visible page area.")
@@ -275,6 +276,17 @@ def replace_image_placement(source, output, page_number, placement_index, replac
             text=0,
         )
         page = doc.reload_page(page)
+        if selected_xref > 0:
+            still_used = any(
+                int(info.get("xref", 0) or 0) == selected_xref
+                for other_page in doc
+                for info in other_page.get_image_info(xrefs=True)
+            )
+            if not still_used:
+                # Replace the now-unreferenced image object with a transparent
+                # pixel so its original embedded bytes cannot be extracted.
+                doc.delete_image(selected_xref)
+                page = doc.reload_page(page)
         page.insert_image(rect, filename=str(replacement), keep_proportion=True, overlay=True)
         with atomic_output_path(destination) as temporary:
             doc.save(temporary, garbage=4, deflate=True, clean=True)
