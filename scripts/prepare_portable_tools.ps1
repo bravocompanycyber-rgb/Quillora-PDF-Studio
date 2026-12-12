@@ -78,15 +78,28 @@ if (!$veraCli) { throw "veraPDF CLI was not installed." }
 & $veraCli.FullName --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF CLI could not start." }
 
-# Confirm every bundled executable before packaging.
+# Confirm every bundled executable and profile before packaging.
 $required = @(
     (Join-Path $vendor "tesseract\tesseract.exe"),
     (Join-Path $vendor "libreoffice\program\soffice.exe"),
     (Join-Path $vendor "ghostscript\bin\gswin64c.exe"),
+    (Join-Path $vendor "ghostscript\iccprofiles\default_rgb.icc"),
     $veraCli.FullName,
     (Join-Path $vendor "java\bin\java.exe")
 )
 foreach ($path in $required) {
     if (!(Test-Path $path)) { throw "Required bundled tool is missing: $path" }
 }
+
+& (Join-Path $vendor "tesseract\tesseract.exe") --version
+if ($LASTEXITCODE -ne 0) { throw "Bundled Tesseract failed its startup check." }
+& (Join-Path $vendor "ghostscript\bin\gswin64c.exe") --version
+if ($LASTEXITCODE -ne 0) { throw "Bundled Ghostscript failed its startup check." }
+& (Join-Path $vendor "libreoffice\program\soffice.exe") --version
+if ($LASTEXITCODE -ne 0) { throw "Bundled LibreOffice failed its startup check." }
+& (Join-Path $vendor "java\bin\java.exe") -version
+if ($LASTEXITCODE -ne 0) { throw "Bundled Java failed its startup check." }
+& $veraCli.FullName --version
+if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF failed its startup check." }
+
 Write-Host "Portable native tools prepared successfully."
