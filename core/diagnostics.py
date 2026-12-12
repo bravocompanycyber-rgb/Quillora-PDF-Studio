@@ -10,7 +10,7 @@ from pathlib import Path
 
 from core.config import DATA_DIR, DATABASE_PATH, LOG_DIR, OUTPUT_DIR, TEMP_DIR
 from core.database import initialize_database
-from core.logger import get_logger
+from core.logger import get_logger, purge_legacy_logs
 from core.bundled_tools import bundled_executable, configure_bundled_tools
 
 
@@ -88,7 +88,7 @@ def run_diagnostics():
             "detail": executable or "Required native tool is not available.",
             "optional": not frozen,
         })
-    for label, path in (("Application data", DATA_DIR), ("Logs folder", LOG_DIR),
+    for label, path in (("Application data", DATA_DIR),
                         ("Output folder", OUTPUT_DIR), ("Temporary files", TEMP_DIR)):
         try:
             path.mkdir(parents=True, exist_ok=True)
@@ -98,6 +98,13 @@ def run_diagnostics():
         except Exception as exc:
             checks.append({"name": label, "ok": False,
                            "detail": f"{type(exc).__name__}: {exc}", "optional": False})
+    log_purge = purge_legacy_logs()
+    checks.append({
+        "name": "Persistent application logs",
+        "ok": not log_purge["failures"] and not (LOG_DIR.exists() and any(LOG_DIR.glob("*.log*"))),
+        "detail": "Legacy Quillora logs are absent; new log files are disabled.",
+        "optional": False,
+    })
     try:
         initialize_database()
         if DATABASE_PATH.exists():
@@ -119,19 +126,22 @@ def run_diagnostics():
 
 def repair_local_environment():
     repaired = []
-    for path in (DATA_DIR, LOG_DIR, OUTPUT_DIR, TEMP_DIR):
+    for path in (DATA_DIR, OUTPUT_DIR, TEMP_DIR):
         path.mkdir(parents=True, exist_ok=True)
         repaired.append(str(path))
     cleanup = cleanup_application_temp()
     initialize_database()
+    log_purge = purge_legacy_logs()
     tool_setup = configure_bundled_tools()
     diagnostics = run_diagnostics()
     get_logger("quillora.diagnostics").info("Local environment self-repair completed.")
     return {
-        "success": not cleanup["failures"] and diagnostics["healthy"],
+        "success": not cleanup["failures"] and not log_purge["failures"] and diagnostics["healthy"],
         "repaired": repaired,
         "temporary_items_removed": cleanup["removed"],
         "cleanup_failures": cleanup["failures"],
+        "legacy_logs_removed": log_purge["removed"],
+        "log_cleanup_failures": log_purge["failures"],
         "bundled_tools": tool_setup,
         "diagnostics": diagnostics,
         "storage": "No persistent document-history database is used.",
