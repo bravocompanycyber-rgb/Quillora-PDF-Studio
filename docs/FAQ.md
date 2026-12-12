@@ -49,7 +49,7 @@ Open an issue in the Quillora PDF Studio GitHub repository. Include Windows vers
 
 ## Feature boundaries
 
-Quillora is designed to keep document processing local. Cloud collaboration, remote e-signature delivery, legally trusted certificate workflows, PDF JavaScript execution, PDF portfolio editing, advanced accessibility remediation and fidelity-guaranteed Office round-tripping require additional dedicated engineering and validation. Do not assume those functions are available unless they are explicitly listed as implemented in the current release notes.
+Quillora processes PDFs locally by default. Optional WebDAV sharing supports remote upload/download and review-comment sidecars with ETag conflict checks; it is not real-time simultaneous editing. Configure an HTTPS WebDAV server and account in Document Security. Credentials are stored through the operating-system keyring. Office files can be converted to PDF with LibreOffice; PDF-to-DOCX reconstructs text and images and cannot guarantee exact layout. PDF/UA semantic tagging, reading order and legal signature acceptance still require specialist tools, issuer trust and human review.
 
 
 ## Advanced tools
@@ -113,3 +113,15 @@ Install Ghostscript separately, select a suitable RGB ICC profile, then use Docu
 
 **Does PDF/UA preflight automatically make a PDF accessible?**
 No. It reports common issues and suggested actions. Semantic tags, logical reading order, table header relationships, form labels and meaningful alternative descriptions require remediation in an accessibility-aware authoring workflow and human review. A clean preflight is not a PDF/UA compliance certificate.
+
+
+## Office conversion and shared workspaces
+
+**How do I convert Word, Excel or PowerPoint files to PDF?**
+Install LibreOffice and ensure `soffice.exe` is on PATH. Use the Office to PDF action in PDF Tools. Supported formats include DOCX, DOC, ODT, RTF, PPTX, PPT, XLSX, XLS and ODS.
+
+**Can I edit a PDF in Word?**
+Use PDF to editable DOCX. Quillora reconstructs text and embedded images in an editable Word file. Review columns, tables, typography and page breaks; this is not a pixel-identical conversion.
+
+**How do I share documents with colleagues?**
+Configure an HTTPS WebDAV endpoint in Document Security. The server must support standard WebDAV methods and ETags. Uploads use conditional requests to detect concurrent changes. This is file sharing and review-comment exchange, not live co-authoring.
