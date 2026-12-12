@@ -29,10 +29,22 @@ def test_document_and_operation_history_apis_never_create_storage(tmp_path, monk
     assert not path.exists()
 
 
-def test_application_logger_does_not_create_or_propagate_file_logs():
+def test_application_logger_does_not_create_or_propagate_file_logs(tmp_path, monkeypatch):
     import logging
-    from core.logger import get_logger
+    import core.logger as app_logger
 
-    logger = get_logger("quillora.privacy-test")
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    old_log = folder / "quillora.log"
+    old_log.write_text("private path: /home/user/secret.pdf", encoding="utf-8")
+    notes = folder / "notes.txt"
+    notes.write_text("unrelated user file", encoding="utf-8")
+    monkeypatch.setattr(app_logger, "LOG_DIR", folder)
+
+    result = app_logger.purge_legacy_logs()
+    logger = app_logger.get_logger("quillora.privacy-test")
+    assert result["removed"] == 1
+    assert not old_log.exists()
+    assert notes.exists()
     assert logger.propagate is False
     assert all(isinstance(handler, logging.NullHandler) for handler in logger.handlers)
