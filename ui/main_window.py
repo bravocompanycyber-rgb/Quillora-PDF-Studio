@@ -28,6 +28,7 @@ from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
 from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
 from core.layout_editor import replace_text_with_style, replace_embedded_image
 from core.annotations import add_highlight, add_note
+from core.office_bridge import pdf_to_docx, office_to_pdf, libreoffice_status
 from core.form_builder import create_advanced_form, fill_advanced_form, validate_advanced_form
 from core.workers import TaskRunner
 
@@ -313,6 +314,8 @@ class MainWindow(QMainWindow):
             ("fa6s.code-compare", "Compare documents", "Find page-by-page selectable-text changes.", self.compare_documents),
             ("fa6s.images", "Visual comparison", "Render both PDFs and save difference images.", self.visual_compare_documents),
             ("fa6s.file-zipper", "Image compression", "Downsample and recompress embedded images; review quality.", self.compress_pdf_images),
+            ("fa6s.file-word", "PDF to editable DOCX", "Reconstruct editable text and images in a Word document.", self.export_pdf_to_docx),
+            ("fa6s.file-pdf", "Office to PDF", "Convert Word, Excel, PowerPoint and OpenDocument files using LibreOffice.", self.convert_office_to_pdf),
             ("fa6s.highlighter", "Highlight area", "Add a review highlight to a page region.", self.highlight_pdf_area),
             ("fa6s.note-sticky", "Add note", "Attach a reviewer note to a page.", self.add_pdf_note),
             ("fa6s.pen-to-square", "Replace text", "Retain approximate original text style; inspect edited layout.", self.replace_pdf_text),
@@ -1225,6 +1228,49 @@ class MainWindow(QMainWindow):
             lines = [f"{key}: {value}" for key, value in metadata.items() if value]
             QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
         self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
+
+    def export_pdf_to_docx(self):
+        source = self.choose_pdf("Select PDF to export to Word")
+        if not source:
+            return
+        output, _ = QFileDialog.getSaveFileName(
+            self, "Save editable Word document",
+            str(Path(source).with_suffix(".docx")), "Word document (*.docx)"
+        )
+        if output:
+            if not output.lower().endswith(".docx"):
+                output += ".docx"
+            self.run_job(
+                lambda: pdf_to_docx(source, output),
+                lambda result: self.done("Editable DOCX created", result),
+                "Exporting PDF to Word"
+            )
+
+    def convert_office_to_pdf(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, "Select Office document", "",
+            "Office documents (*.docx *.doc *.odt *.rtf *.pptx *.ppt *.xlsx *.xls *.ods)"
+        )
+        if not source:
+            return
+        if not libreoffice_status():
+            QMessageBox.information(
+                self, "LibreOffice required",
+                "Install LibreOffice and ensure soffice.exe is available on PATH. "
+                "Quillora will then convert Office files locally."
+            )
+            return
+        output, _ = QFileDialog.getSaveFileName(
+            self, "Save PDF", str(Path(source).with_suffix(".pdf")), "PDF (*.pdf)"
+        )
+        if output:
+            if not output.lower().endswith(".pdf"):
+                output += ".pdf"
+            self.run_job(
+                lambda: office_to_pdf(source, output),
+                lambda result: self.done("Office document converted", result),
+                "Converting Office document"
+            )
 
     def highlight_pdf_area(self):
         source = self.choose_pdf("Select PDF to annotate")
