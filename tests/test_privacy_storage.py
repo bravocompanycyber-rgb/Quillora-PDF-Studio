@@ -7,11 +7,15 @@ import core.database as database
 def test_initialization_removes_legacy_document_and_operation_database(tmp_path, monkeypatch):
     path = tmp_path / "quillora.db"
     monkeypatch.setattr(database, "DATABASE_PATH", path)
-    with sqlite3.connect(path) as connection:
+    connection = sqlite3.connect(path)
+    try:
         connection.execute("CREATE TABLE documents (filename TEXT, filepath TEXT)")
         connection.execute("INSERT INTO documents VALUES ('private.pdf', '/private/private.pdf')")
         connection.execute("CREATE TABLE processing_history (source TEXT, destination TEXT)")
         connection.execute("INSERT INTO processing_history VALUES ('/private/a.pdf', '/private/b.pdf')")
+        connection.commit()
+    finally:
+        connection.close()
     database.initialize_database()
     assert not path.exists()
     assert not Path(str(path) + "-wal").exists()
