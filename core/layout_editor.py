@@ -144,11 +144,12 @@ def list_image_placements(source):
 
 
 def replace_image_placement(source, output, page_number, placement_index, replacement_image):
-    """Visually replace one image placement without changing other uses of its xref.
+    """Replace one image draw occurrence and remove its old pixels from the output.
 
-    The replacement is an opaque visual cover and overlay. The original image
-    bytes may remain recoverable from the PDF's object history; this is not a
-    secure erasure operation.
+    Redaction removes the selected image painting operation from this page before
+    the replacement is inserted. Other placements sharing the same image object
+    remain intact. Unreferenced image objects are garbage-collected on save.
+    The source PDF is never modified.
     """
     source = validate_input_file(source, suffixes=(".pdf",))
     replacement = validate_input_file(
@@ -168,16 +169,34 @@ def replace_image_placement(source, output, page_number, placement_index, replac
         rect = fitz.Rect(placements[placement_index].get("bbox", (0, 0, 0, 0))) & page.rect
         if rect.is_empty:
             raise ValueError("The selected image placement has no visible page area.")
-        page.draw_rect(rect, color=None, fill=(1, 1, 1), overlay=True)
+
+        # Remove the selected image paint operation rather than drawing a cover
+        # over it. This prevents the original pixels from remaining underneath.
+        page.add_redact_annot(rect, fill=(1, 1, 1))
+        page.apply_redactions(
+            images=getattr(fitz, "PDF_REDACT_IMAGE_REMOVE", 1),
+            graphics=0,
+            text=0,
+        )
+        page = doc.reload_page(page)
         page.insert_image(rect, filename=str(replacement), keep_proportion=True, overlay=True)
         with atomic_output_path(destination) as temporary:
-            doc.save(temporary, garbage=4, deflate=True)
+            doc.save(temporary, garbage=4, deflate=True, clean=True)
+
     with fitz.open(destination) as check:
-        if not len(check):
+        if not len(check) or page_number >= len(check):
             destination.unlink(missing_ok=True)
             raise RuntimeError("Edited PDF failed output verification.")
+        if not check[page_number].get_image_info(xrefs=True):
+            destination.unlink(missing_ok=True)
+            raise RuntimeError("Replacement image is missing from the saved output.")
+
     return {
         "path": destination, "page": page_number + 1,
         "placement": placement_index + 1, "bbox": tuple(rect),
-        "note": "Only the selected visible placement is covered. The original image object may remain extractable; use a dedicated sanitization workflow before sharing sensitive files.",
+        "note": (
+            "The selected image occurrence was removed from the output page before "
+            "the replacement was inserted. Other uses of a shared image remain. "
+            "The original input PDF is preserved unchanged."
+        ),
     }
