@@ -372,7 +372,9 @@ class MainWindow(QMainWindow):
         l = QVBoxLayout(p)
         l.addWidget(self.heading("Batch Center", "Process groups of files and keep originals unchanged."))
         l.addWidget(ActionCard("fa6s.images", "Batch PDF to PNG", "Render each PDF into a separate folder.", self.batch_convert))
-        l.addWidget(ActionCard("fa6s.file-zipper", "Batch compression", "Optimize a group of PDFs with per-file failure reporting.", self.batch_compress))
+        l.addWidget(ActionCard("fa6s.file-zipper", "Batch compression", "Choose the smallest verified output for each PDF.", self.batch_compress))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Batch PDF recovery", "Repair a group of PDFs without modifying their originals.", self.batch_repair_pdfs))
+        l.addWidget(ActionCard("fa6s.file-pen", "Batch form filling", "Apply one validated JSON field set to multiple PDF forms.", self.batch_fill_forms))
         l.addStretch()
         self.stack.addWidget(p)
 
@@ -873,6 +875,94 @@ class MainWindow(QMainWindow):
             lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:8])
             QMessageBox.information(self, "Batch smart compression results", "\n".join(lines))
         self.run_job(work, report, "Batch smart compression")
+
+    def batch_repair_pdfs(self):
+        files = QFileDialog.getOpenFileNames(self, "Select PDFs to repair", "", "PDF (*.pdf)")[0]
+        folder = self.choose_folder("Batch recovery output folder") if files else ""
+        if not files or not folder:
+            return
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
+
+        def work():
+            good, bad = [], []
+            for file in files:
+                if cancel_event.is_set():
+                    break
+                try:
+                    dest = Path(folder) / f"{Path(file).stem}_recovered.pdf"
+                    suffix = 2
+                    while dest.exists():
+                        dest = Path(folder) / f"{Path(file).stem}_recovered_{suffix}.pdf"
+                        suffix += 1
+                    SmartPDF.repair(file, dest)
+                    good.append(str(dest))
+                except Exception as exc:
+                    bad.append((file, str(exc)))
+            return good, bad, cancel_event.is_set()
+
+        def report(result):
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            record_operation("batch PDF recovery", files, folder, "cancelled" if cancelled else "completed")
+            lines = [f"Recovered: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
+            lines.extend(Path(path).name for path in good[:15])
+            lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
+            QMessageBox.information(self, "Batch recovery report", "\\n".join(lines))
+        self.run_job(work, report, "Batch PDF recovery")
+
+    def batch_fill_forms(self):
+        files = QFileDialog.getOpenFileNames(self, "Select PDF forms", "", "PDF (*.pdf)")[0]
+        if not files:
+            return
+        values_path = QFileDialog.getOpenFileName(
+            self, "Select JSON values file", "", "JSON (*.json)"
+        )[0]
+        if not values_path:
+            return
+        try:
+            values = json.loads(Path(values_path).read_text(encoding="utf-8"))
+            if not isinstance(values, dict) or not values:
+                raise ValueError("The JSON file must contain a non-empty object of field names and values.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Invalid form values", str(exc))
+            return
+        folder = self.choose_folder("Batch filled-form output folder")
+        if not folder:
+            return
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
+
+        def work():
+            good, bad = [], []
+            for file in files:
+                if cancel_event.is_set():
+                    break
+                try:
+                    dest = Path(folder) / f"{Path(file).stem}_filled.pdf"
+                    suffix = 2
+                    while dest.exists():
+                        dest = Path(folder) / f"{Path(file).stem}_filled_{suffix}.pdf"
+                        suffix += 1
+                    result = SmartPDF.fill_form_fields(file, dest, values)
+                    good.append((str(dest), result["updated_count"]))
+                except Exception as exc:
+                    bad.append((file, str(exc)))
+            return good, bad, cancel_event.is_set()
+
+        def report(result):
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            record_operation("batch form filling", files, folder, "cancelled" if cancelled else "completed")
+            lines = [f"Filled: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
+            lines.extend(f"{Path(path).name}: {count} field(s)" for path, count in good[:15])
+            lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
+            QMessageBox.information(self, "Batch form-filling report", "\\n".join(lines))
+        self.run_job(work, report, "Batch form filling")
 
     def system_self_check(self):
         def show(report):
