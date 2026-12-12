@@ -44,7 +44,9 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - PDF open, page rendering, page count and text extraction
 - Merge, split, rotate, reorder and delete pages
 - PDF-to-PNG and image-to-PDF conversion
-- Structural PDF compression (a smaller output is not guaranteed)
+- Smart lossless structural compression with fast, balanced and maximum profiles and measured size-change reports (a smaller output is not guaranteed)
+- Document health inspection, best-effort repair to a verified copy and page-by-page selectable-text comparison
+- Basic searchable-text replacement and basic AcroForm text, checkbox and choice field creation
 - AES-256 password-protected PDF output
 - Local Tesseract image OCR and searchable-PDF creation
 - Background task execution for document rendering and processing
@@ -60,7 +62,7 @@ Quillora processes documents locally. User data, database and logs are stored un
 
 ## OCR dependency
 
-The Python package pytesseract calls the separate Tesseract OCR executable. Install Tesseract for Windows and the desired language data. Restart Quillora after installing it. OCR output should always be reviewed against the source scan.
+The lightweight PySide6-Essentials package supplies the Qt Widgets runtime without installing the optional Qt WebEngine stack. This reduces first-install download size. The Python package pytesseract calls the separate Tesseract OCR executable. Install Tesseract for Windows and the desired language data. Restart Quillora after installing it. OCR output should always be reviewed against the source scan.
 
 ## Third-party licensing checkpoint
 
@@ -72,4 +74,4 @@ No application can honestly be guaranteed crash-proof. Quillora uses background 
 
 ## Feature roadmap
 
-Direct text/image editing, true permanent redaction, certificate-backed digital signatures, form authoring, PDF/A and PDF/UA validation, accessibility remediation, Office round-trip conversion, advanced comparison and cloud collaboration are not represented as complete until implemented and validated. See the feature matrix.
+Full layout-preserving text/image editing, advanced form design and scripting, certificate-backed digital signatures, PDF/A and PDF/UA conversion and conformance validation, accessibility remediation, pixel-level comparison, lossy image compression, Office round-trip conversion and cloud collaboration are not represented as complete until implemented and validated. Current searchable-text replacement is a basic redaction-and-insertion workflow, not in-place typography editing; current comparison checks selectable text only. See the feature matrix.
