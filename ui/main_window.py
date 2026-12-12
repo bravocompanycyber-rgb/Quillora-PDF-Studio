@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import logging
 import os
+import json
 from pathlib import Path
 
 import qtawesome as qta
@@ -26,6 +27,7 @@ from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
 from core.standards import convert_to_pdfa, accessibility_preflight
 from core.layout_editor import replace_text_with_style, replace_embedded_image
+from core.form_builder import create_advanced_form, fill_advanced_form, validate_advanced_form
 from core.workers import TaskRunner
 
 log = logging.getLogger("quillora.ui")
@@ -313,6 +315,8 @@ class MainWindow(QMainWindow):
             ("fa6s.pen-to-square", "Replace text", "Retain approximate original text style; inspect edited layout.", self.replace_pdf_text),
             ("fa6s.image", "Replace embedded image", "Replace an image resource while retaining its placement geometry.", self.replace_pdf_image),
             ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field),
+            ("fa6s.list-check", "Advanced form builder", "Create multiple fields from a JSON layout and embed validation rules.", self.create_advanced_form_ui),
+            ("fa6s.list-check", "Validate and fill form", "Apply required, format, range, choice and calculation rules before saving.", self.fill_advanced_form_ui),
             ("fa6s.pen-to-square", "Fill PDF form", "Inspect and fill existing AcroForm fields in a new copy.", self.fill_pdf_form)
         ]
         for i, (ico, title, desc, fn) in enumerate(cards):
@@ -884,7 +888,7 @@ class MainWindow(QMainWindow):
             return
         output = self.save_pdf("Save edited copy")
         if output:
-            self.run_job(lambda: SmartPDF.replace_text(source, output, old, new),
+            self.run_job(lambda: replace_text_with_style(source, output, old, new),
                          lambda result: self.done("Edited copy created — inspect layout", result),
                          "Replacing searchable text")
 
@@ -928,6 +932,47 @@ class MainWindow(QMainWindow):
                 "Creating fillable form field"
             )
 
+
+    def create_advanced_form_ui(self):
+        source = self.choose_pdf("Select PDF form background")
+        if not source:
+            return
+        template_path = QFileDialog.getOpenFileName(self, "Select Quillora form template", "", "JSON template (*.json)")[0]
+        if not template_path:
+            return
+        output = self.save_pdf("Save advanced fillable form")
+        if not output:
+            return
+        def build():
+            template = json.loads(Path(template_path).read_text(encoding="utf-8"))
+            return create_advanced_form(source, output, template)
+        self.run_job(build, lambda result: self.done("Advanced form created", result),
+                     "Building advanced PDF form")
+
+    def fill_advanced_form_ui(self):
+        source = self.choose_pdf("Select Quillora advanced form")
+        if not source:
+            return
+        values_path = QFileDialog.getOpenFileName(self, "Select form values JSON", "", "JSON values (*.json)")[0]
+        if not values_path:
+            return
+        output = self.save_pdf("Save validated and filled form")
+        if not output:
+            return
+        def fill():
+            values = json.loads(Path(values_path).read_text(encoding="utf-8"))
+            return fill_advanced_form(source, output, values)
+        def show(result):
+            report = result["validation"]
+            QMessageBox.information(
+                self, "Advanced form saved",
+                f"Validation: {'PASS' if report['valid'] else 'FAIL'}\n"
+                f"Rules applied: {report['rules_applied']}\n"
+                f"Calculations applied: {report['calculations_applied']}\n"
+                f"Output: {result['result']}\n\n"
+                "The form uses safe declarative rules; embedded PDF JavaScript is not executed."
+            )
+        self.run_job(fill, show, "Validating and filling form")
 
     def fill_pdf_form(self):
         source = self.choose_pdf("Select PDF form to fill")
