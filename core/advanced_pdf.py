@@ -121,8 +121,9 @@ class AdvancedPDF:
             if doc.needs_pass:
                 raise ValueError("This PDF is password protected.")
             current = doc.metadata or {}
-            current.update({key: str(value) for key, value in metadata.items()})
-            doc.set_metadata(current)
+            safe_metadata = {key: str(current.get(key) or "") for key in allowed}
+            safe_metadata.update({key: str(value) for key, value in metadata.items()})
+            doc.set_metadata(safe_metadata)
             with atomic_output_path(destination) as temp:
                 doc.save(str(temp), garbage=4, deflate=True)
         return destination
@@ -179,11 +180,13 @@ class AdvancedPDF:
                 raise ValueError("This PDF is password protected.")
             found = 0
             for page in doc:
+                page_matches = 0
                 for term in needles:
                     for rect in page.search_for(term):
                         page.add_redact_annot(rect, fill=(0, 0, 0))
                         found += 1
-                if page.first_annot:
+                        page_matches += 1
+                if page_matches:
                     page.apply_redactions(images=2, graphics=1, text=0)
             if not found:
                 raise ValueError("No matching text was found; no output was created.")
