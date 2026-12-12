@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -68,7 +68,7 @@ def workspace_status() -> dict:
         base = _normalise_url(data["url"])
         username = str(data["username"]).strip()
         folder = str(data.get("remote_folder", "/Quillora"))
-        if not username or not folder.startswith("/") or "\\\\" in folder or ".." in folder.split("/"):
+        if not username or not folder.startswith("/") or chr(92) in folder or ".." in folder.split("/"):
             raise ValueError("Invalid workspace settings.")
         return {"configured": True, "url": base, "username": username,
                 "remote_folder": folder}
@@ -130,7 +130,7 @@ class WebDAVWorkspace:
             resource = prop.find("{DAV:}resourcetype")
             if resource is not None and resource.find("{DAV:}collection") is not None:
                 continue
-            name = href.rstrip("/").split("/")[-1]
+            name = _safe_remote_name(unquote(href.rstrip("/").split("/")[-1]))
             if name:
                 rows.append({
                     "name": name,
