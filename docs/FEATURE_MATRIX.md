@@ -56,3 +56,14 @@ This matrix distinguishes implemented features from partial workflows and planne
 PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercial distribution must resolve that license or replace the dependency. Review `docs/THIRD_PARTY_NOTICES.md` before publishing binaries. Certificate signing, Ghostscript conversion and veraPDF validation require Windows integration testing with real certificates, ICC profiles and representative PDFs before commercial release.
 
 - WebDAV sharing requires an HTTPS server, an account, server support for WebDAV methods and ETags, and a working OS credential store. Conditional uploads detect concurrent changes; they do not merge simultaneous edits.
+
+
+## Privacy and local data handling
+
+- No document upload or telemetry is performed by local processing workflows.
+- Document names, absolute paths, extracted text and operation history are not written to the application database.
+- Startup removes legacy document/history tables from earlier versions and vacuums the database only when migration is required.
+- Application logging uses a non-persistent NullHandler; diagnostic exception details are not written to Quillora log files.
+- Self-repair clears only the application-owned temporary directory. It does not delete source PDFs or files in user-selected output folders.
+- WebDAV sharing remains an explicit user-initiated feature; it is not used by background processing or startup.
+- Windows, antivirus, backup, indexing and third-party applications may independently retain copies or metadata outside Quillora's control.
