@@ -252,6 +252,19 @@ def replace_image_placement(source, output, page_number, placement_index, replac
         rect = fitz.Rect(placements[placement_index].get("bbox", (0, 0, 0, 0))) & page.rect
         if rect.is_empty:
             raise ValueError("The selected image placement has no visible page area.")
+        overlaps = []
+        for index, info in enumerate(placements):
+            if index == placement_index:
+                continue
+            other = fitz.Rect(info.get("bbox", (0, 0, 0, 0))) & page.rect
+            if not other.is_empty and other.intersects(rect):
+                overlaps.append(index + 1)
+        if overlaps:
+            raise ValueError(
+                "The selected image overlaps another image placement "
+                + ", ".join(str(value) for value in overlaps)
+                + ". Replacement was stopped to avoid removing neighbouring image content."
+            )
 
         # Remove the selected image paint operation rather than drawing a cover
         # over it. This prevents the original pixels from remaining underneath.
