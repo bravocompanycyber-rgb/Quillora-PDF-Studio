@@ -28,7 +28,7 @@ from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
 from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
 from core.layout_editor import replace_text_with_style, replace_embedded_image, list_image_placements, replace_image_placement
 from core.annotations import add_highlight, add_note
-from core.office_bridge import pdf_to_docx, office_to_pdf, libreoffice_status
+from core.office_bridge import pdf_to_docx, office_to_pdf, office_to_pdfua, libreoffice_status
 from core.cloud_workspace import configure_workspace, WebDAVWorkspace, workspace_status
 from core.form_builder import create_advanced_form, fill_advanced_form, validate_advanced_form
 from core.workers import TaskRunner
@@ -377,6 +377,7 @@ class MainWindow(QMainWindow):
         l.addWidget(ActionCard("fa6s.file-circle-check", "Convert to PDF/A", "Use Ghostscript and an ICC profile; validate with veraPDF.", self.convert_pdfa))
         l.addWidget(ActionCard("fa6s.universal-access", "PDF/UA accessibility preflight", "Find common accessibility issues and remediation actions.", self.pdfua_preflight))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Fix PDF accessibility metadata", "Set document title and catalog language in a separate copy.", self.remediate_pdfua_metadata_ui))
+        l.addWidget(ActionCard("fa6s.universal-access", "Create tagged PDF/UA from Word", "Export a semantically structured Word document with LibreOffice tagged-PDF options.", self.create_pdfua_from_office))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
         l.addWidget(ActionCard("fa6s.cloud", "Configure shared workspace", "Connect to a private HTTPS WebDAV server; credentials use the OS keyring.", self.configure_cloud_workspace))
         l.addWidget(ActionCard("fa6s.cloud-arrow-up", "Share document", "Upload a document with ETag conflict protection.", self.upload_cloud_document))
@@ -1244,6 +1245,37 @@ class MainWindow(QMainWindow):
             lines = [f"{key}: {value}" for key, value in metadata.items() if value]
             QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
         self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
+
+    def create_pdfua_from_office(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, "Select accessible Word document", "",
+            "Writer documents (*.docx *.doc *.odt *.rtf)"
+        )
+        if not source:
+            return
+        if not libreoffice_status():
+            QMessageBox.information(
+                self, "LibreOffice required",
+                "Install LibreOffice and ensure soffice.exe is available on PATH."
+            )
+            return
+        QMessageBox.information(
+            self, "Prepare the source document",
+            "Use real heading styles, set the document language, provide meaningful image "
+            "alternative text, and check table headers and reading order in Word/Writer. "
+            "This export requests tagged PDF/UA; it cannot infer missing semantics."
+        )
+        output, _ = QFileDialog.getSaveFileName(
+            self, "Save tagged PDF candidate", str(Path(source).with_suffix(".pdf")), "PDF (*.pdf)"
+        )
+        if output:
+            if not output.lower().endswith(".pdf"):
+                output += ".pdf"
+            self.run_job(
+                lambda: office_to_pdfua(source, output),
+                lambda result: self.done("Tagged PDF/UA candidate exported", result),
+                "Creating tagged PDF/UA"
+            )
 
     def configure_cloud_workspace(self):
         url, ok = QInputDialog.getText(self, "WebDAV workspace", "HTTPS WebDAV server URL:")
