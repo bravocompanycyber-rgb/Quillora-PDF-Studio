@@ -15,6 +15,7 @@ import tempfile
 import fitz
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+from core.bundled_tools import bundled_executable
 
 
 OFFICE_INPUTS = (".docx", ".doc", ".odt", ".rtf", ".pptx", ".ppt", ".xlsx", ".xls", ".ods")
@@ -22,7 +23,7 @@ OFFICE_INPUTS = (".docx", ".doc", ".odt", ".rtf", ".pptx", ".ppt", ".xlsx", ".xl
 
 def libreoffice_status() -> str | None:
     """Return a usable LibreOffice executable, if installed."""
-    return shutil.which("soffice") or shutil.which("soffice.exe") or shutil.which("libreoffice")
+    return (bundled_executable("libreoffice", "program", "soffice.exe") or shutil.which("soffice") or shutil.which("soffice.exe") or shutil.which("libreoffice"))
 
 
 def pdf_to_docx(source, output):
