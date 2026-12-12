@@ -73,26 +73,77 @@ class SmartPDF:
         return report
 
     @staticmethod
-    def repair(source, output):
-        """Rebuild a readable PDF into a new file; never modify the source."""
+    def repair(source, output, timeout=300):
+        """Recover a PDF into a separate verified copy using two local engines.
+
+        PyMuPDF performs the preferred structural rewrite. If it cannot open or
+        rewrite the file, bundled Ghostscript is tried as a recovery fallback.
+        The original file is never modified.
+        """
         source = SmartPDF._source(source)
         destination = validate_destination(source, output)
-        with fitz.open(str(source)) as doc:
-            if doc.needs_pass:
-                raise ValueError("Unlock the PDF before attempting repair.")
-            if len(doc) == 0:
-                raise ValueError("The PDF has no pages and cannot be repaired automatically.")
-            with atomic_output_path(destination) as temporary:
-                doc.save(
-                    str(temporary), garbage=4, deflate=True, clean=True,
-                    incremental=False,
+        mupdf_error = None
+
+        try:
+            with fitz.open(str(source)) as doc:
+                if doc.needs_pass:
+                    raise ValueError("Unlock the PDF before attempting repair.")
+                if len(doc) == 0:
+                    raise ValueError("The PDF has no pages and cannot be repaired automatically.")
+                with atomic_output_path(destination) as temporary:
+                    doc.save(
+                        str(temporary), garbage=4, deflate=True, clean=True,
+                        incremental=False,
+                    )
+                    with fitz.open(str(temporary)) as check:
+                        if check.needs_pass or len(check) == 0 or len(check) != len(doc):
+                            raise RuntimeError("The structural rewrite failed PDF verification.")
+            return destination
+        except ValueError:
+            # Password protection and explicit user-input errors are not corruption.
+            raise
+        except Exception as exc:
+            mupdf_error = exc
+
+        executable = (
+            bundled_executable("ghostscript", "bin", "gswin64c.exe")
+            or shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs")
+        )
+        if not executable:
+            raise RuntimeError(
+                "The PDF could not be repaired by the primary engine, and the local "
+                f"recovery engine is unavailable. Primary error: {mupdf_error}"
+            ) from mupdf_error
+
+        with atomic_output_path(destination) as temporary:
+            command = [
+                executable, "-dSAFER", "-dBATCH", "-dNOPAUSE",
+                "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.7",
+                "-dPDFSETTINGS=/prepress", "-dDetectDuplicateImages=true",
+                "-dCompressFonts=true", "-sOutputFile=" + str(temporary),
+                str(source),
+            ]
+            try:
+                result = subprocess.run(
+                    command, capture_output=True, text=True,
+                    timeout=max(10, int(timeout)), check=False,
                 )
-        # Verify the saved output before reporting success.
-        with fitz.open(str(destination)) as check:
-            if check.needs_pass or len(check) == 0:
-                destination.unlink(missing_ok=True)
-                raise ValueError("The repaired output did not pass verification.")
+            except subprocess.TimeoutExpired as exc:
+                raise TimeoutError("PDF recovery exceeded the time limit.") from exc
+            if result.returncode != 0 or not temporary.is_file() or temporary.stat().st_size == 0:
+                detail = (result.stderr or result.stdout or "No recovery details returned.").strip()
+                raise RuntimeError(
+                    "Both PDF repair attempts failed. Primary engine: "
+                    f"{mupdf_error}. Recovery engine: {detail[-1800:]}"
+                )
+            try:
+                with fitz.open(str(temporary)) as check:
+                    if check.needs_pass or len(check) == 0:
+                        raise RuntimeError("The recovery engine produced an invalid PDF.")
+            except Exception as exc:
+                raise RuntimeError("The recovery engine output failed PDF verification.") from exc
         return destination
+
 
     @staticmethod
     def compress(source, output, level="balanced"):
