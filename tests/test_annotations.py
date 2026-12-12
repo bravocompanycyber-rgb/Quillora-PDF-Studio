@@ -18,7 +18,8 @@ def test_add_highlight_creates_copy_with_annotation(tmp_path):
     result = add_highlight(source, output, 0, (70, 90, 260, 120))
     assert result == output
     with fitz.open(output) as doc:
-        annotations = list(doc[0].annots())
+        page = doc[0]
+        annotations = list(page.annots())
         assert len(annotations) == 1
         assert annotations[0].type[1] == "Highlight"
     assert source.exists()
