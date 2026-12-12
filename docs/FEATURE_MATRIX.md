@@ -19,12 +19,16 @@ This matrix distinguishes implemented features from partial workflows and planne
 | PDF text comparison | Implemented: page-by-page selectable-text diff; not pixel/layout comparison |
 | Basic searchable-text replacement | Implemented as redaction plus standard-font insertion; not typographic/in-place editing and may alter layout |
 | Basic AcroForm creation and filling | Implemented for text, checkbox and choice fields; existing fields can be inspected and filled by name; geometry currently entered in PDF points |
-| Layout-aware text and image editing | Partial: approximate font/size/colour text replacement and embedded image-resource replacement preserve basic placement; not pixel-perfect, complex-font or per-instance editing |
+| Layout-aware text and image editing | Partial: approximate font/size/colour replacement; image-resource replacement; text/image reconstruction is not pixel-perfect and complex-font/layout fidelity is not guaranteed |
 | Advanced form authoring and rules | Implemented: JSON-driven multi-field AcroForms, embedded declarative validation rules and safe numeric calculations; arbitrary PDF JavaScript is intentionally not executed |
 | Digital certificate signing and signature validation | Implemented with PKCS#12 certificates and pyHanko; cryptographic integrity is reported separately from trust against user-supplied CA roots; needs real certificate and Windows integration testing |
 | PDF/A conversion and validation | Partial: Ghostscript conversion to PDF/A-1b/2b/3b with an ICC output intent, followed by optional veraPDF validation; level A/U and level 4 conversion are not supported by this converter |
 | PDF/UA remediation | Partial: accessibility preflight flags title/language/outline/image-only pages and provides actions; semantic tagging, reading order, table semantics and meaningful alt text still require an accessible authoring workflow and human review |
 | PDF/A and PDF/UA conformance validation | Implemented through optional veraPDF CLI integration; a passing automated report is not a substitute for manual accessibility review |
+| Office documents to PDF | Implemented through optional LibreOffice for DOCX/DOC/ODT/RTF/PPTX/PPT/XLSX/XLS/ODS; LibreOffice must be installed |
+| PDF to editable Word | Implemented as text/image reconstruction to DOCX; columns, tables, fonts and exact page layout require review |
+| Remote shared workspace | Implemented WebDAV client with OS-keyring credentials, HTTPS-only transport, ETag conflict checks, downloads and shared review-comment sidecars; requires a WebDAV account/server |
+| Cloud real-time co-editing | Not implemented: no live simultaneous editing, hosted identity/permissions service or conflict-free collaborative editor |
 | Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
 | Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; skips soft-mask images and reports processed/skipped counts; review quality |
 | Batch jobs with per-file reports and cancellation | Partial; batch conversion and compression are available |
