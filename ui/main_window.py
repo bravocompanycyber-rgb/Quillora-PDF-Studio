@@ -4,6 +4,7 @@ import itertools
 import logging
 import os
 import json
+import threading
 from pathlib import Path
 
 import qtawesome as qta
@@ -187,6 +188,11 @@ class MainWindow(QMainWindow):
         shell.addWidget(content, 1)
         self.setCentralWidget(root)
         self.setStatusBar(QStatusBar())
+        self._batch_cancel_event = None
+        self.cancel_batch_button = QPushButton("Cancel batch")
+        self.cancel_batch_button.setEnabled(False)
+        self.cancel_batch_button.clicked.connect(self.cancel_batch)
+        self.statusBar().addPermanentWidget(self.cancel_batch_button)
 
     def heading(self, title, subtitle):
         w = QWidget()
@@ -449,6 +455,13 @@ class MainWindow(QMainWindow):
     def _job_finished(self, job):
         if not self.runner.active_job_ids():
             self.progress.hide()
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+
+    def cancel_batch(self):
+        if self._batch_cancel_event is not None:
+            self._batch_cancel_event.set()
+            self.statusBar().showMessage("Cancellation requested; finishing the current file safely.", 5000)
 
     def done(self, title, result):
         QMessageBox.information(self, title, str(result))
@@ -692,20 +705,28 @@ class MainWindow(QMainWindow):
         folder = self.choose_folder("Batch output folder") if files else ""
         if not files or not folder:
             return
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
         def work():
             good, bad = [], []
             for file in files:
+                if cancel_event.is_set():
+                    break
                 try:
                     result = PDFEngine.pdf_to_images(file, Path(folder) / Path(file).stem)
                     good.append((file, len(result)))
                 except Exception as exc:
                     bad.append((file, str(exc)))
-            return good, bad
+            return good, bad, cancel_event.is_set()
         def report(result):
-            good, bad = result
-            record_operation("batch PDF to images", files, folder, "partial" if bad else "completed")
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            state = "cancelled" if cancelled else "partial" if bad else "completed"
+            record_operation("batch PDF to images", files, folder, state)
             QMessageBox.information(self, "Batch results",
-                f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
+                f"Successful: {len(good)}\nFailed: {len(bad)}\nCancelled: {cancelled}\n\n" +
                 "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
         self.run_job(work, report, "Batch converting")
 
@@ -714,24 +735,31 @@ class MainWindow(QMainWindow):
         folder = self.choose_folder("Batch output folder") if files else ""
         if not files or not folder:
             return
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
         def work():
             good, bad = [], []
             for file in files:
+                if cancel_event.is_set():
+                    break
                 try:
                     dest = Path(folder) / f"{Path(file).stem}_compressed.pdf"
                     PDFEngine.compress_pdf(file, dest)
                     good.append(str(dest))
                 except Exception as exc:
                     bad.append((file, str(exc)))
-            return good, bad
+            return good, bad, cancel_event.is_set()
         def report(result):
-            good, bad = result
-            record_operation("batch compression", files, folder, "partial" if bad else "completed")
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            state = "cancelled" if cancelled else "partial" if bad else "completed"
+            record_operation("batch compression", files, folder, state)
             QMessageBox.information(self, "Batch results",
-                f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
+                f"Successful: {len(good)}\nFailed: {len(bad)}\nCancelled: {cancelled}\n\n" +
                 "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
         self.run_job(work, report, "Batch compressing")
-
 
     def system_self_check(self):
         def show(report):
