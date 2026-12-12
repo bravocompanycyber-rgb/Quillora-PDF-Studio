@@ -106,3 +106,66 @@ def replace_embedded_image(source, output, image_xref, replacement_image):
             raise RuntimeError("Edited PDF failed output verification.")
     return {"path": destination, "image_xref": xref,
             "note": "Placement geometry is retained; aspect ratio and visual fit may change. Shared uses of this image resource are all replaced."}
+
+
+
+def list_image_placements(source):
+    """List each visible image placement, including repeated uses of one xref."""
+    source = validate_input_file(source, suffixes=(".pdf",))
+    placements = []
+    with fitz.open(source) as doc:
+        if doc.needs_pass:
+            raise ValueError("Unlock the PDF before inspecting images.")
+        for page_number, page in enumerate(doc):
+            for index, item in enumerate(page.get_image_info(xrefs=True)):
+                rect = fitz.Rect(item.get("bbox", (0, 0, 0, 0))) & page.rect
+                if rect.is_empty:
+                    continue
+                placements.append({
+                    "page": page_number + 1, "placement": index + 1,
+                    "xref": int(item.get("xref", 0)),
+                    "bbox": [round(value, 2) for value in rect],
+                    "width": int(item.get("width", 0)),
+                    "height": int(item.get("height", 0)),
+                })
+    return placements
+
+
+def replace_image_placement(source, output, page_number, placement_index, replacement_image):
+    """Visually replace one image placement without changing other uses of its xref.
+
+    The replacement is an opaque visual cover and overlay. The original image
+    bytes may remain recoverable from the PDF's object history; this is not a
+    secure erasure operation.
+    """
+    source = validate_input_file(source, suffixes=(".pdf",))
+    replacement = validate_input_file(
+        replacement_image, suffixes=(".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
+    )
+    destination = validate_destination(source, output)
+    page_number, placement_index = int(page_number), int(placement_index)
+    with fitz.open(source) as doc:
+        if doc.needs_pass:
+            raise ValueError("Unlock the PDF before editing it.")
+        if not 0 <= page_number < len(doc):
+            raise IndexError("Invalid PDF page number.")
+        page = doc[page_number]
+        placements = page.get_image_info(xrefs=True)
+        if not 0 <= placement_index < len(placements):
+            raise IndexError("Invalid image placement number.")
+        rect = fitz.Rect(placements[placement_index].get("bbox", (0, 0, 0, 0))) & page.rect
+        if rect.is_empty:
+            raise ValueError("The selected image placement has no visible page area.")
+        page.draw_rect(rect, color=None, fill=(1, 1, 1), overlay=True)
+        page.insert_image(rect, filename=str(replacement), keep_proportion=True, overlay=True)
+        with atomic_output_path(destination) as temporary:
+            doc.save(temporary, garbage=4, deflate=True)
+    with fitz.open(destination) as check:
+        if not len(check):
+            destination.unlink(missing_ok=True)
+            raise RuntimeError("Edited PDF failed output verification.")
+    return {
+        "path": destination, "page": page_number + 1,
+        "placement": placement_index + 1, "bbox": tuple(rect),
+        "note": "Only the selected visible placement is covered. The original image object may remain extractable; use a dedicated sanitization workflow before sharing sensitive files.",
+    }
