@@ -152,3 +152,26 @@ def test_environment_repair_preserves_existing_user_files():
     result = repair_local_environment()
     assert result["success"] is True
     assert "Existing user files were preserved." in result["message"]
+
+
+def test_verapdf_validation_parses_compliance_report(tmp_path, monkeypatch):
+    import subprocess
+    source = tmp_path / "sample.pdf"
+    make_pdf(source)
+    monkeypatch.setattr("core.smart_tools.shutil.which", lambda name: "verapdf.exe")
+    class Result:
+        stdout = '<report><jobs><job><validationReport profileName="PDF/A-2b" isCompliant="true" statement="Compliant"/></job></jobs></report>'
+        stderr = ""
+        returncode = 0
+    monkeypatch.setattr("core.smart_tools.subprocess.run", lambda *args, **kwargs: Result())
+    result = SmartPDF.validate_conformance(source, "2b")
+    assert result["compliant"] is True
+    assert result["results"][0]["profile"] == "PDF/A-2b"
+
+
+def test_verapdf_validation_requires_installed_cli(tmp_path, monkeypatch):
+    source = tmp_path / "sample.pdf"
+    make_pdf(source)
+    monkeypatch.setattr("core.smart_tools.shutil.which", lambda name: None)
+    with pytest.raises(FileNotFoundError, match="veraPDF"):
+        SmartPDF.validate_conformance(source, "ua1")

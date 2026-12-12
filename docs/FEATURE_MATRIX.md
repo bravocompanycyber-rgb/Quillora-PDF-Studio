@@ -21,7 +21,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Direct rich text and image editing | Planned; current searchable-text replacement is not equivalent to full layout editing |
 | Advanced form design, validation rules and JavaScript | Planned |
 | Digital certificate signing and signature validation | Planned; not implemented by drawing a signature image |
-| PDF/A and PDF/UA conversion and conformance validation | Planned; requires a dedicated standards validator and remediation workflows |
+| PDF/A and PDF/UA conformance validation | Implemented through optional veraPDF CLI integration; conversion/remediation is not implemented and PDF/UA still needs human accessibility review |
 | Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
 | Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; skips soft-mask images and reports processed/skipped counts; review quality |
 | Batch jobs with per-file reports and cancellation | Partial; batch conversion and compression are available |
@@ -36,7 +36,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 - Smart structural compression is lossless. Separate image compression is lossy and may reduce image clarity; images with transparency masks are skipped. Some PDFs are already optimized and may not shrink.
 - Text comparison only sees selectable text. It does not compare visual appearance, scanned text, images, handwriting or layout.
 - Text replacement covers the old searchable text area and inserts standard-font text. Review the result for alignment, spacing and background artifacts.
-- PDF/A and PDF/UA conformance must be checked with a standards-aware validator. Detecting a validator executable is not proof of compliance.
+- PDF/A and PDF/UA validation uses veraPDF when separately installed. Validation is not conversion; PDF/UA automated checks do not replace human accessibility review.
 
 ## Licensing and release readiness
 

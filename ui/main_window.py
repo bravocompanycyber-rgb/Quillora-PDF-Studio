@@ -357,6 +357,7 @@ class MainWindow(QMainWindow):
         l = QVBoxLayout(p)
         l.addWidget(self.heading("Document Security", "Protect local PDF copies with encryption."))
         l.addWidget(ActionCard("fa6s.lock", "Password-protect PDF", "Apply AES-256 encryption to a new output copy.", self.protect_pdf))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
         note = QLabel("Keep passwords safe. Losing the password may make the protected document inaccessible. A drawn signature is not a certificate-backed digital signature.")
         note.setObjectName("Muted")
         note.setWordWrap(True)
@@ -596,6 +597,30 @@ class MainWindow(QMainWindow):
                 Path(output).write_text(PDFEngine.extract_text(source), encoding="utf-8")
                 return output
             self.run_job(extract, lambda result: self.done("Text extracted", result), "Extracting text")
+
+
+    def validate_pdf_standard(self):
+        source = self.choose_pdf("Select PDF to validate")
+        if not source:
+            return
+        profiles = ["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u", "4", "4e", "4f", "ua1", "ua2"]
+        profile, ok = QInputDialog.getItem(
+            self, "Conformance validation", "Validation profile:", profiles, 3, False
+        )
+        if not ok:
+            return
+        def show(result):
+            lines = [
+                f"File: {result['file']}",
+                f"Profile: {result['profile']}",
+                "Result: " + ("COMPLIANT" if result["compliant"] else "NOT COMPLIANT"),
+                "", result["note"],
+            ]
+            for item in result["results"]:
+                lines.append(f"{item['profile']}: {item['statement']}")
+            QMessageBox.information(self, "Conformance validation", "\n".join(lines)[:12000])
+        self.run_job(lambda: SmartPDF.validate_conformance(source, profile), show,
+                     "Validating PDF conformance")
 
     def protect_pdf(self):
         source = self.choose_pdf("Select PDF to protect")

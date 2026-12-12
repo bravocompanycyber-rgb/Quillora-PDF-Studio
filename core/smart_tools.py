@@ -8,7 +8,9 @@ from difflib import unified_diff
 from pathlib import Path
 from io import BytesIO
 import shutil
+import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 
 import fitz
 from PIL import Image, ImageChops
@@ -429,10 +431,57 @@ class SmartPDF:
                 doc.save(str(temporary), garbage=4, deflate=True)
         return {"path": destination, "updated_fields": updated, "updated_count": len(updated)}
 
+
+    @staticmethod
+    def validate_conformance(source, profile="2b", timeout=180):
+        """Validate PDF/A or PDF/UA using the optional veraPDF CLI."""
+        source = SmartPDF._source(source)
+        profiles = {
+            "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u",
+            "4", "4e", "4f", "ua1", "ua2",
+        }
+        profile = str(profile).lower().strip()
+        if profile not in profiles:
+            raise ValueError("Choose a supported PDF/A or PDF/UA validation profile.")
+        executable = shutil.which("verapdf") or shutil.which("verapdf.bat")
+        if not executable:
+            raise FileNotFoundError(
+                "veraPDF was not found. Install the veraPDF desktop/CLI package and add its CLI to PATH."
+            )
+        try:
+            completed = subprocess.run(
+                [executable, "-f", profile, str(source)],
+                capture_output=True, text=True, timeout=max(10, min(int(timeout), 600)),
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TimeoutError("veraPDF validation exceeded the time limit.") from exc
+        output = completed.stdout or ""
+        try:
+            root = ET.fromstring(output)
+        except ET.ParseError as exc:
+            detail = (completed.stderr or output or "No validator output")[-3000:]
+            raise RuntimeError(f"Could not read veraPDF report: {detail}") from exc
+        reports = root.findall(".//validationReport")
+        if not reports:
+            raise RuntimeError("veraPDF returned no validation report.")
+        results = [{
+            "profile": report.attrib.get("profileName", profile),
+            "compliant": report.attrib.get("isCompliant", "false").lower() == "true",
+            "statement": report.attrib.get("statement", ""),
+        } for report in reports]
+        return {
+            "file": source.name, "profile": profile, "results": results,
+            "compliant": all(item["compliant"] for item in results),
+            "exit_code": completed.returncode,
+            "report": output[-12000:],
+            "note": "Validation only. A passing machine check does not replace human accessibility review, especially for PDF/UA.",
+        }
+
     @staticmethod
     def external_validator_status():
         """Detect standards validators without claiming conformance."""
         return {
-            "veraPDF": shutil.which("verapdf"),
+            "veraPDF": shutil.which("verapdf") or shutil.which("verapdf.bat"),
             "notes": "Install/configure veraPDF separately to validate PDF/A or PDF/UA. Availability is not conformance.",
         }

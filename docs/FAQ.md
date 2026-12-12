@@ -85,3 +85,7 @@ The Fill PDF Form tool lists interactive AcroForm fields and lets you update a s
 
 **What does System Self-check do?**
 It checks the Python runtime, required libraries, app folders, database and project files. It also detects optional Tesseract OCR. Its repair action recreates app-owned folders and verifies the SQLite schema without deleting documents, settings or output files.
+
+
+**Can Quillora convert a file to PDF/A or PDF/UA?**
+Quillora can validate a selected PDF/A or PDF/UA profile when the separate veraPDF command-line tool is installed and available on PATH. It does not currently convert or remediate a PDF to meet those standards. PDF/UA also requires human accessibility review beyond automated checks.
