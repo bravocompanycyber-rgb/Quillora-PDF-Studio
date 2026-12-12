@@ -55,7 +55,7 @@ def test_pdfua_metadata_remediation_sets_title_and_catalog_language(tmp_path):
     assert result["title"] == "Accessible document"
     with fitz.open(output) as check:
         assert check.metadata["title"] == "Accessible document"
-        assert check.xref_get_key(check.pdf_catalog(), "Lang") == ("string", "(en-US)")
+        assert check.xref_get_key(check.pdf_catalog(), "Lang") == ("string", "en-US")
 
 
 def test_pdfua_metadata_rejects_invalid_language_tag(tmp_path):
