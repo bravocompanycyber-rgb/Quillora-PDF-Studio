@@ -7,6 +7,7 @@ from __future__ import annotations
 from difflib import unified_diff
 from pathlib import Path
 from io import BytesIO
+import os
 import shutil
 import subprocess
 import tempfile
