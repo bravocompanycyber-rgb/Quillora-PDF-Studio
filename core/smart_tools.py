@@ -181,10 +181,12 @@ class SmartPDF:
                 if matches:
                     page.apply_redactions(images=0, graphics=0, text=0)
                     for rect in matches:
-                        expanded = fitz.Rect(rect.x0, rect.y0, max(rect.x1, rect.x0 + 60),
-                                              max(rect.y1, rect.y0 + 16))
-                        page.insert_textbox(
-                            expanded, new_text, fontsize=max(6, min(18, rect.height * 0.8)),
+                        # insert_textbox can silently return a negative spare-height
+                        # value when the replacement does not fit. Use a baseline
+                        # insertion so the replacement is reliably written.
+                        baseline = fitz.Point(rect.x0, max(rect.y1 - 2, rect.y0 + 9))
+                        page.insert_text(
+                            baseline, new_text, fontsize=max(8, min(12, rect.height * 0.8)),
                             fontname="helv", color=(0, 0, 0), overlay=True,
                         )
             if not found:
