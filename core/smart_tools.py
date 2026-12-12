@@ -6,9 +6,12 @@ from __future__ import annotations
 
 from difflib import unified_diff
 from pathlib import Path
+from io import BytesIO
 import shutil
+import tempfile
 
 import fitz
+from PIL import Image, ImageChops
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
 
@@ -237,6 +240,128 @@ class SmartPDF:
             with atomic_output_path(destination) as temporary:
                 doc.save(str(temporary), garbage=4, deflate=True)
         return destination
+
+
+    @staticmethod
+    def compress_images(source, output, quality=75, max_dimension=2000):
+        """Lossily downsample eligible embedded images into a separate PDF copy."""
+        source = SmartPDF._source(source)
+        destination = validate_destination(source, output)
+        quality, max_dimension = int(quality), int(max_dimension)
+        if not 35 <= quality <= 95:
+            raise ValueError("JPEG quality must be between 35 and 95.")
+        if not 500 <= max_dimension <= 10000:
+            raise ValueError("Maximum image dimension must be between 500 and 10,000 pixels.")
+        before = source.stat().st_size
+        processed = skipped = 0
+        with tempfile.TemporaryDirectory(prefix="quillora-images-") as temp_dir:
+            with fitz.open(str(source)) as doc:
+                if doc.needs_pass:
+                    raise ValueError("Unlock the PDF before compressing images.")
+                seen = set()
+                for page in doc:
+                    for info in page.get_images(full=True):
+                        xref = int(info[0])
+                        smask = int(info[1]) if len(info) > 1 else 0
+                        if not xref or xref in seen:
+                            continue
+                        seen.add(xref)
+                        if smask:
+                            skipped += 1
+                            continue
+                        try:
+                            raw = doc.extract_image(xref).get("image", b"")
+                            if len(raw) < 12000:
+                                skipped += 1
+                                continue
+                            with Image.open(BytesIO(raw)) as original:
+                                original.load()
+                                width, height = original.size
+                                if min(width, height) < 200:
+                                    skipped += 1
+                                    continue
+                                if original.mode in ("RGBA", "LA") or "transparency" in original.info:
+                                    rgba = original.convert("RGBA")
+                                    image = Image.new("RGB", rgba.size, "white")
+                                    image.paste(rgba, mask=rgba.getchannel("A"))
+                                else:
+                                    image = original.convert("RGB")
+                                if max(image.size) > max_dimension:
+                                    scale = max_dimension / max(image.size)
+                                    image = image.resize(
+                                        (max(1, round(width * scale)), max(1, round(height * scale))),
+                                        Image.Resampling.LANCZOS,
+                                    )
+                                target = Path(temp_dir) / f"image_{xref}.jpg"
+                                image.save(target, "JPEG", quality=quality, optimize=True, progressive=True)
+                            if target.stat().st_size >= len(raw) and max(width, height) <= max_dimension:
+                                skipped += 1
+                                continue
+                            page.replace_image(xref, filename=str(target))
+                            processed += 1
+                        except Exception:
+                            skipped += 1
+                with atomic_output_path(destination) as temporary:
+                    doc.save(str(temporary), garbage=4, deflate=True, clean=True)
+        after = destination.stat().st_size
+        return {
+            "path": destination, "before_bytes": before, "after_bytes": after,
+            "saved_bytes": max(0, before - after),
+            "reduction_percent": round(max(0, before - after) * 100 / before, 2) if before else 0.0,
+            "images_processed": processed, "images_skipped": skipped,
+            "lossy": True, "quality": quality, "max_dimension": max_dimension,
+            "message": "Image optimization completed; inspect clarity and layout." if processed
+                       else "No eligible embedded images were changed.",
+        }
+
+    @staticmethod
+    def visual_compare(first, second, output_directory, dpi=96, threshold=24):
+        """Render corresponding pages and save PNG overlays for visible differences."""
+        first, second = SmartPDF._source(first), SmartPDF._source(second)
+        folder = Path(output_directory).expanduser().resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        dpi, threshold = int(dpi), int(threshold)
+        if not 48 <= dpi <= 200:
+            raise ValueError("Comparison DPI must be between 48 and 200.")
+        if not 1 <= threshold <= 100:
+            raise ValueError("Pixel threshold must be between 1 and 100.")
+        changed = []
+        with fitz.open(str(first)) as left, fitz.open(str(second)) as right:
+            if left.needs_pass or right.needs_pass:
+                raise ValueError("Unlock both PDFs before visual comparison.")
+            total = max(len(left), len(right))
+            left_count, right_count = len(left), len(right)
+            for index in range(total):
+                if index >= left_count or index >= right_count:
+                    changed.append({"page": index + 1,
+                                    "status": "added" if index >= left_count else "removed",
+                                    "changed_percent": 100.0, "diff_file": None})
+                    continue
+                a = Image.open(BytesIO(left[index].get_pixmap(dpi=dpi, alpha=False).tobytes("png"))).convert("RGB")
+                b = Image.open(BytesIO(right[index].get_pixmap(dpi=dpi, alpha=False).tobytes("png"))).convert("RGB")
+                width, height = max(a.width, b.width), max(a.height, b.height)
+                ca, cb = Image.new("RGB", (width, height), "white"), Image.new("RGB", (width, height), "white")
+                ca.paste(a, (0, 0)); cb.paste(b, (0, 0))
+                difference = ImageChops.difference(ca, cb)
+                mask = difference.convert("L").point(lambda value: 255 if value > threshold else 0)
+                hist = mask.histogram()
+                changed_pixels = sum(hist[1:])
+                if changed_pixels:
+                    ratio = changed_pixels / (width * height)
+                    overlay = Image.blend(ca, cb, 0.5)
+                    overlay.paste(Image.new("RGB", overlay.size, (230, 40, 40)), mask=mask)
+                    diff_path = folder / f"visual_diff_page_{index + 1:04d}.png"
+                    overlay.save(diff_path, "PNG", optimize=True)
+                    changed.append({"page": index + 1, "status": "changed",
+                                    "changed_percent": round(ratio * 100, 3),
+                                    "diff_file": str(diff_path)})
+        return {
+            "first_pages": left_count, "second_pages": right_count,
+            "compared_pages": max(left_count, right_count), "changed_pages": len(changed),
+            "changes": changed, "output_directory": str(folder),
+            "method": f"Rendered pixel comparison at {dpi} DPI (threshold {threshold}/255).",
+            "limitation": "Rendering differences, font substitution and antialiasing may appear; inspect saved images.",
+        }
 
     @staticmethod
     def external_validator_status():

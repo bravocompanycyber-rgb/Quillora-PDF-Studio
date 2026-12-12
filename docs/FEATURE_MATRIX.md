@@ -22,8 +22,8 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Advanced form design, validation rules and JavaScript | Planned |
 | Digital certificate signing and signature validation | Planned; not implemented by drawing a signature image |
 | PDF/A and PDF/UA conversion and conformance validation | Planned; requires a dedicated standards validator and remediation workflows |
-| Visual/pixel PDF comparison | Planned |
-| Image downsampling and lossy compression presets | Planned; current smart compression is lossless structural optimization |
+| Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
+| Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; skips soft-mask images and reports processed/skipped counts; review quality |
 | Batch jobs with per-file reports and cancellation | Partial; batch conversion and compression are available |
 | Automatic recovery from unreadable/corrupt PDFs | Best-effort only; no tool can guarantee recovery of every damaged file |
 | Office document round-trip editing | Planned; faithful layout requires a dedicated conversion backend |
@@ -33,7 +33,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 
 - The original input is never overwritten by repair, compression, text replacement or form creation.
 - Repair is best-effort. A file that cannot be opened or has missing objects may not be recoverable.
-- Compression is lossless in the current smart profiles. Some PDFs are already optimized and may not shrink; a larger result is reported rather than described as a success.
+- Smart structural compression is lossless. Separate image compression is lossy and may reduce image clarity; images with transparency masks are skipped. Some PDFs are already optimized and may not shrink.
 - Text comparison only sees selectable text. It does not compare visual appearance, scanned text, images, handwriting or layout.
 - Text replacement covers the old searchable text area and inserts standard-font text. Review the result for alignment, spacing and background artifacts.
 - PDF/A and PDF/UA conformance must be checked with a standards-aware validator. Detecting a validator executable is not proof of compliance.

@@ -303,6 +303,8 @@ class MainWindow(QMainWindow):
             ("fa6s.screwdriver-wrench", "Repair PDF copy", "Rebuild and verify a separate copy; preserve the original.", self.repair_pdf),
             ("fa6s.file-zipper", "Smart compression", "Choose a lossless optimization level and compare file sizes.", self.smart_compress),
             ("fa6s.code-compare", "Compare documents", "Find page-by-page selectable-text changes.", self.compare_documents),
+            ("fa6s.images", "Visual comparison", "Render both PDFs and save difference images.", self.visual_compare_documents),
+            ("fa6s.file-zipper", "Image compression", "Downsample and recompress embedded images; review quality.", self.compress_pdf_images),
             ("fa6s.pen-to-square", "Replace text", "Replace searchable text in a new copy; inspect layout afterwards.", self.replace_pdf_text),
             ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field)
         ]
@@ -747,6 +749,59 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "PDF comparison", "\n".join(lines)[:12000])
         self.run_job(lambda: SmartPDF.compare(first, second), show,
                      "Comparing document text")
+
+
+    def compress_pdf_images(self):
+        source = self.choose_pdf("Select PDF for image compression")
+        if not source:
+            return
+        quality, ok = QInputDialog.getInt(self, "Image compression", "JPEG quality (35–95):", 75, 35, 95)
+        if not ok:
+            return
+        dimension, ok = QInputDialog.getInt(self, "Image compression", "Maximum image dimension:", 2000, 500, 10000, 100)
+        if not ok:
+            return
+        confirm = QMessageBox.warning(
+            self, "Lossy image compression",
+            "This may reduce image clarity. The original PDF remains untouched. Review the output.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel
+        )
+        if confirm != QMessageBox.StandardButton.Ok:
+            return
+        output = self.save_pdf("Save image-optimized PDF")
+        if not output:
+            return
+        def show(result):
+            QMessageBox.information(self, "Image compression report",
+                f"Images optimized: {result['images_processed']}\\n"
+                f"Images skipped: {result['images_skipped']}\\n"
+                f"Original: {result['before_bytes']:,} bytes\\n"
+                f"Output: {result['after_bytes']:,} bytes\\n"
+                f"Reduction: {result['reduction_percent']:.2f}%\\n\\n{result['message']}")
+        self.run_job(lambda: SmartPDF.compress_images(source, output, quality, dimension),
+                     show, "Optimizing embedded images")
+
+    def visual_compare_documents(self):
+        first = self.choose_pdf("Select original PDF")
+        second = self.choose_pdf("Select revised PDF") if first else ""
+        folder = self.choose_folder("Choose visual difference output folder") if second else ""
+        if not first or not second or not folder:
+            return
+        def show(result):
+            lines = [
+                f"First document: {result['first_pages']} pages",
+                f"Second document: {result['second_pages']} pages",
+                f"Pages compared: {result['compared_pages']}",
+                f"Pages with visual differences: {result['changed_pages']}",
+                "", result["method"], result["limitation"],
+                "", f"Difference images: {result['output_directory']}",
+            ]
+            for item in result["changes"][:40]:
+                lines.append(f"Page {item['page']}: {item['status']} ({item['changed_percent']:.3f}% changed)")
+            QMessageBox.information(self, "Visual comparison report", "\\n".join(lines)[:12000])
+        self.run_job(lambda: SmartPDF.visual_compare(first, second, folder),
+                     show, "Rendering and comparing PDF pages")
 
     def replace_pdf_text(self):
         source = self.choose_pdf("Select PDF to edit")

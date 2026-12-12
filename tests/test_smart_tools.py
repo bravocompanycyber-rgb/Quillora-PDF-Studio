@@ -79,3 +79,39 @@ def test_repair_rejects_empty_input(tmp_path):
     with pytest.raises(ValueError):
         SmartPDF.repair(source, output)
     assert not output.exists()
+
+
+def test_visual_compare_writes_difference_image(tmp_path):
+    first, second = tmp_path / "first.pdf", tmp_path / "second.pdf"
+    make_pdf(first, ("Same text",))
+    make_pdf(second, ("Different text",))
+    output = tmp_path / "diffs"
+    result = SmartPDF.visual_compare(first, second, output, dpi=72)
+    assert result["compared_pages"] == 1
+    assert result["changed_pages"] == 1
+    assert (output / "visual_diff_page_0001.png").exists()
+
+
+def test_visual_compare_identical_documents_has_no_diffs(tmp_path):
+    first, second = tmp_path / "first.pdf", tmp_path / "second.pdf"
+    make_pdf(first, ("Same text",))
+    make_pdf(second, ("Same text",))
+    result = SmartPDF.visual_compare(first, second, tmp_path / "diffs", dpi=72)
+    assert result["changed_pages"] == 0
+
+
+def test_lossy_image_compression_preserves_pdf_pages(tmp_path):
+    from PIL import Image
+    source, output = tmp_path / "image.pdf", tmp_path / "compressed.pdf"
+    image_path = tmp_path / "large.jpg"
+    Image.new("RGB", (1200, 900), (120, 150, 180)).save(image_path, "JPEG", quality=98)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(40, 40, 550, 700), filename=str(image_path))
+    doc.save(source)
+    doc.close()
+    result = SmartPDF.compress_images(source, output, quality=60, max_dimension=800)
+    assert result["lossy"] is True
+    assert result["images_processed"] >= 1
+    with fitz.open(output) as check:
+        assert len(check) == 1
