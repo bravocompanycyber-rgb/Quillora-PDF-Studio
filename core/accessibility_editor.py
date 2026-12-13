@@ -183,3 +183,53 @@ def edit_structure_tree(source, output, edits):
         "count": len(applied),
         "note": "Edits preserve the existing structure tree. Validate with veraPDF and a screen reader; this operation does not infer or create missing semantic tags.",
     }
+
+def inspect_structure_tree(source):
+    """Return a bounded, read-only view of existing semantic structure elements.
+
+    Indirect structure references are traversed recursively. Marked-content IDs
+    are intentionally not represented as structure objects and are never
+    modified by the inspector.
+    """
+    source = validate_input_file(source, suffixes=(".pdf",))
+    elements = []
+    with fitz.open(source) as doc:
+        if doc.needs_pass:
+            raise ValueError("Unlock the PDF before inspecting its semantic structure.")
+        catalog = doc.pdf_catalog()
+        kind, root_value = doc.xref_get_key(catalog, "StructTreeRoot")
+        if kind in {"null", "none"}:
+            return elements
+        root_refs = _refs(root_value)
+        if kind == "xref":
+            root_refs = _refs(root_value)
+        if not root_refs:
+            return elements
+        root = root_refs[0]
+        kind, kids = doc.xref_get_key(root, "K")
+        pending = [(xref, None, 0) for xref in _refs(kids)]
+        visited = set()
+        while pending and len(elements) < 5000:
+            xref, parent, depth = pending.pop()
+            if xref in visited or xref <= 0 or xref >= doc.xref_length():
+                continue
+            visited.add(xref)
+            role = _role(doc, xref)
+            if not role:
+                continue
+            child_kind, child_value = doc.xref_get_key(xref, "K")
+            children = _refs(child_value) if child_kind in {"array", "xref"} else []
+            alt_kind, alt_value = doc.xref_get_key(xref, "Alt")
+            actual_kind, actual_value = doc.xref_get_key(xref, "ActualText")
+            lang_kind, lang_value = doc.xref_get_key(xref, "Lang")
+            item = {
+                "xref": xref, "parent_xref": parent, "role": role,
+                "depth": depth, "children": children,
+                "alt": str(alt_value) if alt_kind not in {"null", "none"} else "",
+                "actual_text": str(actual_value) if actual_kind not in {"null", "none"} else "",
+                "language": str(lang_value) if lang_kind not in {"null", "none"} else "",
+            }
+            elements.append(item)
+            for child in reversed(children):
+                pending.append((child, xref, depth + 1))
+    return elements
