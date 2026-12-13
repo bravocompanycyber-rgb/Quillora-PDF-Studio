@@ -101,10 +101,12 @@ def test_structure_inspector_exposes_roles_and_direct_children_in_reading_order(
     source = tmp_path / "tagged.pdf"
     root, figure, heading, header = tagged_pdf(source)
     elements = inspect_structure_tree(source)
-    assert [item["xref"] for item in elements] == [figure, heading, header]
-    assert [item["role"] for item in elements] == ["Figure", "H1", "TH"]
-    assert elements[0]["parent_xref"] == root
-    assert elements[0]["children"] == []
+    assert [item["xref"] for item in elements] == [root, figure, heading, header]
+    assert [item["role"] for item in elements] == ["Structure tree root", "Figure", "H1", "TH"]
+    assert elements[0]["is_root"] is True
+    assert elements[0]["children"] == [figure, heading, header]
+    assert elements[1]["parent_xref"] == root
+    assert elements[1]["children"] == []
 
 
 def test_structure_inspector_returns_empty_for_untagged_pdf(tmp_path):
