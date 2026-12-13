@@ -39,7 +39,7 @@ def test_explicit_structure_edits_preserve_tree_and_set_figure_alt(tmp_path):
         assert doc.xref_get_key(heading, "Lang")[1] == "(en-KE)"
         assert "/Scope /Column" in doc.xref_get_key(header, "A")[1]
         assert [int(x) for x in __import__("re").findall(
-            r"(\\d+)\\s+\\d+\\s+R", doc.xref_get_key(root, "K")[1]
+            r"(\d+)\s+\d+\s+R", doc.xref_get_key(root, "K")[1]
         )] == [heading, figure, header]
 
 
