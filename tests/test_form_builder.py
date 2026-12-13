@@ -114,3 +114,25 @@ def test_advanced_form_builder_rejects_duplicate_choice_options(tmp_path):
     with pytest.raises(ValueError, match="unique options"):
         create_advanced_form(source, output, data)
     assert not output.exists()
+
+
+def test_advanced_form_builder_creates_radio_button_group(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "radio-form.pdf"
+    make_pdf(source)
+    data = {
+        "fields": [{
+            "name": "study_mode", "type": "radio", "page": 1,
+            "default": "Online",
+            "options": [
+                {"value": "Campus", "label": "On campus", "rect": [40, 40, 60, 60]},
+                {"value": "Online", "label": "Online learning", "rect": [80, 40, 100, 60]},
+            ],
+        }]
+    }
+    result = create_advanced_form(source, output, data)
+    assert result["field_count"] == 1
+    with fitz.open(output) as doc:
+        widgets = [w for w in doc[0].widgets() if w.field_name == "study_mode"]
+        assert len(widgets) == 2
+        assert all(w.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON for w in widgets)
+        assert any(w.field_value is True or w.field_value == "Online" for w in widgets)
