@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-import fitz
+import pymupdf as fitz
 from PIL import Image, ImageChops
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
