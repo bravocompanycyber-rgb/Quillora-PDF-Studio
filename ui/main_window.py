@@ -1288,11 +1288,28 @@ class MainWindow(QMainWindow):
         password, accepted = QInputDialog.getText(self, "Certificate password", "PFX/P12 password:", QLineEdit.EchoMode.Password)
         if not accepted:
             return
+        reason, accepted = QInputDialog.getText(self, "Signature details", "Reason for signing (optional):")
+        if not accepted:
+            return
+        location, accepted = QInputDialog.getText(self, "Signature details", "Signing location (optional):")
+        if not accepted:
+            return
+        timestamp_url, accepted = QInputDialog.getText(
+            self, "Trusted timestamp (optional)",
+            "RFC 3161 TSA HTTPS URL. This contacts the named external service; leave blank for offline signing:",
+        )
+        if not accepted:
+            return
         output = self.save_pdf("Save digitally signed PDF")
         if output:
-            self.run_job(lambda: certificate_sign_pdf(source, output, pfx, password),
-                         lambda result: self.done("Certificate signature created", result),
-                         "Signing PDF with certificate")
+            self.run_job(
+                lambda: certificate_sign_pdf(
+                    source, output, pfx, password, reason=reason or None,
+                    location=location or None, timestamp_url=timestamp_url or None,
+                ),
+                lambda result: self.done("Certificate signature created", result),
+                "Signing PDF with certificate",
+            )
 
     def verify_document_signatures(self):
         source = self.choose_pdf("Select PDF to verify")
