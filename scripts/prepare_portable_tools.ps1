@@ -135,4 +135,7 @@ if ($LASTEXITCODE -ne 0) { throw "Bundled Java failed its startup check." }
 & $veraCli.FullName --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF failed its startup check." }
 
+# Add the free, MIT-licensed PDF/A converter. No trial binaries or watermarks.
+& (Join-Path $PSScriptRoot "install_free_pdf_engines.ps1")
+
 Write-Host "Portable native tools prepared successfully."
