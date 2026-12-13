@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from collections import Counter
+import html
+import unicodedata
 
 import pymupdf as fitz
 
@@ -43,6 +45,44 @@ def _embedded_font_for_span(doc, page, span, replacement_text=''):
         except Exception:
             continue
     return None, None
+
+
+def _requires_complex_shaping(text):
+    """Detect scripts that need HarfBuzz shaping or non-Latin font fallback."""
+    for character in str(text):
+        codepoint = ord(character)
+        bidi = unicodedata.bidirectional(character)
+        if bidi in {"R", "AL", "AN"} or unicodedata.combining(character):
+            return True
+        if codepoint > 0x024F:
+            return True
+    return False
+
+
+def _insert_replacement_text(page, rect, text, fontname, fontsize, colour, rtl=False):
+    """Insert complex-script text through Story/HarfBuzz, with safe fit checking."""
+    lines = str(text).replace("\\r\\n", "\\n").replace("\\r", "\\n").split("\\n")
+    markup = "<br/>".join(html.escape(line) for line in lines)
+    rgb = "#{:02x}{:02x}{:02x}".format(
+        *(max(0, min(255, round(channel * 255))) for channel in colour)
+    )
+    direction = "rtl" if rtl else "ltr"
+    alignment = "right" if rtl else "left"
+    css = (
+        "body { margin: 0; padding: 0; } "
+        f"p {{ margin: 0; padding: 0; color: {rgb}; direction: {direction}; "
+        f"text-align: {alignment}; font-family: sans-serif; font-size: {fontsize}pt; }}"
+    )
+    result = page.insert_htmlbox(
+        rect, f"<p>{markup}</p>", css=css, scale_low=0.75, overlay=True,
+    )
+    spare_height = result[0] if isinstance(result, tuple) else result
+    if spare_height < 0:
+        raise ValueError(
+            "The complex-script replacement does not fit in the available area. "
+            "Use shorter text or edit the source document."
+        )
+    return result
 
 
 def _solid_background_colour(page, rect, minimum_ratio=0.62):
@@ -118,18 +158,22 @@ def replace_text_with_style(source, output, old_text, new_text):
                 rgb = (((colour >> 16) & 255) / 255,
                        ((colour >> 8) & 255) / 255,
                        (colour & 255) / 255)
-                font_alias, font_buffer = _embedded_font_for_span(doc, page, span, new_text)
+                complex_shaping = _requires_complex_shaping(new_text)
+                font_alias, font_buffer = (
+                    (None, None) if complex_shaping
+                    else _embedded_font_for_span(doc, page, span, new_text)
+                )
                 background = _solid_background_colour(page, match)
                 plans.append((match, line_rect, size, rgb, _standard_font(span),
-                              font_alias, font_buffer, background))
+                              font_alias, font_buffer, background, complex_shaping))
 
             for rect, *plan_tail in plans:
-                background = plan_tail[-1]
+                background = plan_tail[-2]
                 page.add_redact_annot(rect, fill=background)
             page.apply_redactions(images=0, graphics=0, text=0)
             page = doc.reload_page(page)
 
-            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer, background in plans:
+            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer, background, complex_shaping in plans:
                 right_edge = max(rect.x1, line_rect.x1)
                 available_width = max(4, page.rect.x1 - 12 - rect.x0)
                 width = min(
@@ -152,7 +196,18 @@ def replace_text_with_style(source, output, old_text, new_text):
 
                 fitted = False
                 trial_size = size
-                while trial_size >= 5.25:
+                if complex_shaping:
+                    first_strong = next(
+                        (unicodedata.bidirectional(char) for char in new_text
+                         if unicodedata.bidirectional(char) in {"L", "R", "AL"}),
+                        "L",
+                    )
+                    _insert_replacement_text(
+                        page, expanded, new_text, fontname, trial_size, rgb,
+                        rtl=first_strong in {"R", "AL"},
+                    )
+                    fitted = True
+                while not fitted and trial_size >= 5.25:
                     spare = page.insert_textbox(
                         expanded, new_text, fontname=fontname,
                         fontsize=trial_size, color=rgb, align=0, overlay=True,
