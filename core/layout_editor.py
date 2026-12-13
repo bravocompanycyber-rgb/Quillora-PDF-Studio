@@ -299,13 +299,21 @@ def list_image_placements(source):
         if doc.needs_pass:
             raise ValueError("Unlock the PDF before inspecting images.")
         for page_number, page in enumerate(doc):
+            soft_masks = {
+                int(image[0]): int(image[1])
+                for image in (page.get_images(full=True) or [])
+                if len(image) > 1 and int(image[1] or 0) > 0
+            }
             for index, item in enumerate(page.get_image_info(xrefs=True)):
                 rect = fitz.Rect(item.get("bbox", (0, 0, 0, 0))) & page.rect
                 if rect.is_empty:
                     continue
+                xref = int(item.get("xref", 0))
                 placements.append({
                     "page": page_number + 1, "placement": index + 1,
-                    "xref": int(item.get("xref", 0)),
+                    "xref": xref,
+                    "soft_mask_xref": soft_masks.get(xref, 0),
+                    "has_soft_mask": xref in soft_masks,
                     "bbox": [round(value, 2) for value in rect],
                     "width": int(item.get("width", 0)),
                     "height": int(item.get("height", 0)),
