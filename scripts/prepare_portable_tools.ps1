@@ -52,10 +52,18 @@ $env:PATH = "$javaBin;$env:PATH"
 # Install veraPDF unattended into the vendor folder, selecting the CLI only.
 $veraZip = Join-Path $env:RUNNER_TEMP "verapdf-installer.zip"
 $veraExtract = Join-Path $env:RUNNER_TEMP "verapdf-installer"
-Invoke-WebRequest -Uri "https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.2-installer.zip" -OutFile $veraZip
+if (Test-Path $veraExtract) { Remove-Item $veraExtract -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $veraExtract | Out-Null
+Invoke-WebRequest -Uri "https://software.verapdf.org/rel/1.30/verapdf-greenfield-1.30.2-installer.zip" -OutFile $veraZip
 Expand-Archive -Path $veraZip -DestinationPath $veraExtract -Force
-$installer = Get-ChildItem $veraExtract -Recurse -Filter "vera-install.bat" | Select-Object -First 1
-if (!$installer) { throw "veraPDF installer script was not found in the downloaded package." }
+$installer = Get-ChildItem $veraExtract -Recurse -File | Where-Object {
+    $_.Name -match '^(vera|verapdf)-install\.bat$'
+} | Select-Object -First 1
+$installerJar = $null
+if (!$installer) {
+    $installerJar = Get-ChildItem $veraExtract -Recurse -File -Filter "verapdf-izpack-installer-*.jar" | Select-Object -First 1
+    if (!$installerJar) { throw "veraPDF installer batch file and installer JAR were not found in the downloaded package." }
+}
 
 $veraTarget = Join-Path $vendor "verapdf"
 $escapedTarget = [System.Security.SecurityElement]::Escape($veraTarget)
@@ -77,7 +85,11 @@ $xml = @"
 "@
 $xmlPath = Join-Path $env:RUNNER_TEMP "verapdf-auto-install.xml"
 Set-Content -Path $xmlPath -Value $xml -Encoding UTF8
-& $installer.FullName $xmlPath
+if ($installer) {
+    & $installer.FullName $xmlPath
+} else {
+    & (Join-Path $vendor "java\bin\java.exe") -jar $installerJar.FullName $xmlPath
+}
 if ($LASTEXITCODE -ne 0) { throw "veraPDF unattended installation failed with exit code $LASTEXITCODE" }
 
 $veraCli = Get-ChildItem $veraTarget -Recurse -Filter "verapdf.bat" | Select-Object -First 1
@@ -134,5 +146,8 @@ if ($LASTEXITCODE -ne 0) { throw "Bundled LibreOffice failed its startup check."
 if ($LASTEXITCODE -ne 0) { throw "Bundled Java failed its startup check." }
 & $veraCli.FullName --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF failed its startup check." }
+
+# Add the free, MIT-licensed PDF/A converter. No trial binaries or watermarks.
+& (Join-Path $PSScriptRoot "install_free_pdf_engines.ps1")
 
 Write-Host "Portable native tools prepared successfully."

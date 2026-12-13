@@ -6,6 +6,7 @@ reading order, semantic roles or meaningful image descriptions reliably.
 """
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import re
@@ -18,19 +19,129 @@ from core.bundled_tools import bundled_executable
 
 
 def pdfa_converter_status():
-    return (bundled_executable("ghostscript", "bin", "gswin64c.exe") or shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs"))
+    """Return the preferred free converter, then the Ghostscript fallback."""
+    from core.bundled_tools import bundled_fynepdf_cli
+    return (
+        bundled_fynepdf_cli()
+        or bundled_executable("ghostscript", "bin", "gswin64c.exe")
+        or shutil.which("gswin64c")
+        or shutil.which("gswin32c")
+        or shutil.which("gs")
+    )
 
 
-def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
+def pdfa_conversion_capabilities():
+    """Report only profiles supported by an installed converter."""
+    from core.bundled_tools import bundled_fynepdf_cli
+    fynepdf = bundled_fynepdf_cli()
+    ghostscript = (
+        bundled_executable("ghostscript", "bin", "gswin64c.exe")
+        or shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs")
+    )
+    converter = "FynePDF (MIT)" if fynepdf else ("Ghostscript" if ghostscript else None)
+    return {
+        "converter": converter,
+        "converter_available": bool(fynepdf or ghostscript),
+        "conversion_profiles": ["1b", "2b", "3b"] if (fynepdf or ghostscript) else [],
+        "validation_profiles": [
+            "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u",
+            "4", "4e", "4f",
+        ],
+        "not_yet_convertible": [
+            "1a", "2a", "2u", "3a", "3u", "4", "4e", "4f",
+        ],
+        "note": (
+            "FynePDF is preferred because it preserves existing document objects and "
+            "only marks output as PDF/A when its own checks pass. veraPDF independently "
+            "validates the output; it does not convert documents. PDF/A-a/u and PDF/A-4 "
+            "conversion are not offered."
+        ),
+    }
+
+
+def _validate_pdfa_output(destination, profile, engine_conforms, engine_result=None):
+    validation = None
+    validation_error = None
+    try:
+        from core.smart_tools import SmartPDF
+        validation = SmartPDF.validate_conformance(destination, profile=profile)
+    except FileNotFoundError:
+        validation_error = "veraPDF is unavailable; this output is not independently verified."
+    except Exception as exc:
+        validation_error = f"veraPDF validation could not complete: {type(exc).__name__}: {exc}"
+    verified = bool(
+        engine_conforms
+        and validation
+        and validation.get("compliant")
+    )
+    return {
+        "path": destination,
+        "profile": "PDF/A-" + profile,
+        "engine_result": engine_result,
+        "validation": validation,
+        "conformant": verified,
+        "validation_error": validation_error,
+        "message": (
+            "The converter and veraPDF both report the requested profile as compliant."
+            if verified else
+            "A conversion output was produced, but conformance has not been independently verified. Review the engine and veraPDF reports before relying on it."
+        ),
+    }
+
+
+def convert_to_pdfa(source, output, icc_profile=None, profile="2b", timeout=300):
     source = validate_input_file(source, suffixes=(".pdf",))
     destination = validate_destination(source, output)
-    icc = validate_input_file(icc_profile, suffixes=(".icc", ".icm"))
     if profile not in {"1b", "2b", "3b"}:
-        raise ValueError("Supported Ghostscript conversion targets are PDF/A-1b, PDF/A-2b and PDF/A-3b.")
-    executable = pdfa_converter_status()
+        raise ValueError("Supported conversion targets are PDF/A-1b, PDF/A-2b and PDF/A-3b.")
+    from core.bundled_tools import bundled_fynepdf_cli
+    fynepdf = bundled_fynepdf_cli()
+
+    if fynepdf:
+        # FynePDF is MIT licensed, self-contained, preserves the source structure
+        # and embeds the appropriate output intent. It does not require an ICC
+        # profile selected by the user.
+        with atomic_output_path(destination) as temporary:
+            command = [
+                fynepdf, str(source), str(temporary), "--part", profile[0],
+            ]
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=timeout,
+            )
+            if result.returncode != 0:
+                raise RuntimeError(
+                    "FynePDF conversion failed: "
+                    + (result.stderr or result.stdout)[-3000:]
+                )
+            try:
+                engine_result = json.loads(
+                    next(line for line in reversed(result.stdout.splitlines()) if line.strip())
+                )
+            except (StopIteration, json.JSONDecodeError) as exc:
+                raise RuntimeError("FynePDF returned an unreadable conversion report.") from exc
+            if not engine_result.get("ok"):
+                raise RuntimeError(
+                    "FynePDF could not process this PDF: "
+                    + json.dumps(engine_result.get("problems", []), ensure_ascii=False)[:3000]
+                )
+            if not temporary.exists() or temporary.stat().st_size == 0:
+                raise RuntimeError("FynePDF did not produce an output PDF.")
+        return _validate_pdfa_output(
+            destination, profile, bool(engine_result.get("conforms")), engine_result,
+        )
+
+    # Free fallback for systems/builds where FynePDF is not bundled.
+    executable = (
+        bundled_executable("ghostscript", "bin", "gswin64c.exe")
+        or shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs")
+    )
     if not executable:
-        raise FileNotFoundError("Bundled Ghostscript is unavailable. Run Quillora's system self-check or reinstall the portable application.")
-    # A temporary definition file binds the output intent to the supplied ICC profile.
+        raise FileNotFoundError(
+            "No PDF/A converter is bundled. Reinstall the portable Quillora package."
+        )
+    if not icc_profile:
+        raise ValueError("Ghostscript fallback requires an ICC profile.")
+    icc = validate_input_file(icc_profile, suffixes=(".icc", ".icm"))
     with atomic_output_path(destination) as temporary:
         definition = temporary.with_suffix(".PDFA_def.ps")
         icc_literal = str(icc.resolve()).replace("\\", "/").replace("(", "\\(").replace(")", "\\)")
@@ -54,39 +165,20 @@ def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
         command = [
             executable, "-dPDFA=" + profile[0], "-dBATCH", "-dNOPAUSE",
             "-dNOOUTERSAVE", "-sDEVICE=pdfwrite", "-dPDFACompatibilityPolicy=1",
-            "-sColorConversionStrategy=RGB", "-sProcessColorModel=DeviceRGB", "-dUseCIEColor",
-            "-sOutputFile=" + str(temporary), str(definition), str(source),
+            "-sColorConversionStrategy=RGB", "-sProcessColorModel=DeviceRGB",
+            "-dUseCIEColor", "-sOutputFile=" + str(temporary),
+            str(definition), str(source),
         ]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         finally:
             definition.unlink(missing_ok=True)
         if result.returncode != 0 or not temporary.exists() or temporary.stat().st_size == 0:
-            raise RuntimeError("Ghostscript PDF/A conversion failed: " + (result.stderr or result.stdout)[-3000:])
-    # Conversion success is not a conformance claim. Run veraPDF automatically
-    # when available and return its report alongside the candidate output.
-    validation = None
-    validation_error = None
-    try:
-        from core.smart_tools import SmartPDF
-        validation = SmartPDF.validate_conformance(destination, profile=profile)
-    except FileNotFoundError:
-        validation_error = "veraPDF is unavailable; this output is an unverified conversion candidate."
-    except Exception as exc:
-        validation_error = f"veraPDF validation could not complete: {type(exc).__name__}: {exc}"
-    return {
-        "path": destination,
-        "profile": "PDF/A-" + profile,
-        "validation": validation,
-        "conformant": bool(validation and validation.get("compliant")),
-        "validation_error": validation_error,
-        "message": (
-            "veraPDF reports the requested profile as compliant."
-            if validation and validation.get("compliant") else
-            "Conversion produced a candidate file, but conformance was not verified. Review the veraPDF report or error before relying on it."
-        ),
-    }
-
+            raise RuntimeError(
+                "Ghostscript PDF/A conversion failed: "
+                + (result.stderr or result.stdout)[-3000:]
+            )
+    return _validate_pdfa_output(destination, profile, True)
 
 def remediate_pdfua_metadata(source, output, title, language):
     """Apply document title and catalog language; does not create semantic tags."""

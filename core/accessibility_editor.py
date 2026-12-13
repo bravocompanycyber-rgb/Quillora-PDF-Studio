@@ -14,11 +14,14 @@ import fitz
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
 
 
-_REF = re.compile(r"(\d+)\s+\d+\s+R")
+_REF = re.compile(r"(\d+)\s+(\d+)\s+R")
 
 
 def _refs(value: str) -> list[int]:
-    return [int(item) for item in _REF.findall(str(value or ""))]
+    matches = _REF.findall(str(value or ""))
+    if any(int(generation) != 0 for _, generation in matches):
+        raise ValueError("Non-zero PDF object generations are not supported by safe structure editing.")
+    return [int(number) for number, _ in matches]
 
 
 def _role(doc: fitz.Document, xref: int) -> str:
@@ -70,7 +73,11 @@ def _set_header_scope(doc: fitz.Document, xref: int, scope: str) -> None:
     normalized = str(scope).strip().capitalize()
     if normalized not in {"Row", "Column", "Both"}:
         raise ValueError("Table header scope must be Row, Column, or Both.")
-    doc.xref_set_key(xref, "A", f"<< /O /Table /Scope /{normalized} >>")
+    attr_type, _ = doc.xref_get_key(xref, "A")
+    if attr_type == "dict":
+        doc.xref_set_key(xref, "A/Scope", f"/{normalized}")
+    else:
+        doc.xref_set_key(xref, "A", f"<< /O /Table /Scope /{normalized} >>")
 
 
 def _set_header_id(doc: fitz.Document, xref: int, identifier: str) -> None:
@@ -79,6 +86,12 @@ def _set_header_id(doc: fitz.Document, xref: int, identifier: str) -> None:
     value = str(identifier).strip()
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", value):
         raise ValueError("Use a short, unique table header ID.")
+    for candidate in range(1, doc.xref_length()):
+        if candidate == int(xref) or _role(doc, candidate) != "TH":
+            continue
+        id_type, id_value = doc.xref_get_key(candidate, "ID")
+        if id_type == "string" and str(id_value) == value:
+            raise ValueError("Table header IDs must be unique within the document.")
     doc.xref_set_key(xref, "ID", fitz.get_pdf_str(value))
 
 
@@ -94,6 +107,16 @@ def _set_cell_headers(doc: fitz.Document, xref: int, header_ids) -> None:
             raise ValueError("Each table header ID must be a valid short identifier.")
         if value not in normalized:
             normalized.append(value)
+    available_ids = set()
+    for candidate in range(1, doc.xref_length()):
+        if _role(doc, candidate) != "TH":
+            continue
+        id_type, id_value = doc.xref_get_key(candidate, "ID")
+        if id_type == "string":
+            available_ids.add(str(id_value))
+    missing = [value for value in normalized if value not in available_ids]
+    if missing:
+        raise ValueError("Unknown table header ID(s): " + ", ".join(missing))
     pdf_values = " ".join(fitz.get_pdf_str(value) for value in normalized)
     doc.xref_set_key(xref, "A/Headers", "[" + pdf_values + "]")
 
@@ -102,6 +125,10 @@ def _reorder_direct_children(doc: fitz.Document, parent_xref, ordered_xrefs) -> 
     parent = int(parent_xref)
     if parent <= 0 or parent >= doc.xref_length():
         raise ValueError("Invalid structure parent reference.")
+    parent_role = _role(doc, parent)
+    type_kind, type_value = doc.xref_get_key(parent, "Type")
+    if not parent_role and not (type_kind == "name" and str(type_value).lstrip("/") == "StructTreeRoot"):
+        raise ValueError("Reading order can only be changed on a StructTreeRoot or semantic structure element.")
     kind, value = doc.xref_get_key(parent, "K")
     if kind != "array":
         raise ValueError("Reading-order edits require a parent with an array of direct structure children.")
@@ -183,3 +210,59 @@ def edit_structure_tree(source, output, edits):
         "count": len(applied),
         "note": "Edits preserve the existing structure tree. Validate with veraPDF and a screen reader; this operation does not infer or create missing semantic tags.",
     }
+
+def inspect_structure_tree(source):
+    """Return a bounded, read-only view of existing semantic structure elements.
+
+    Indirect structure references are traversed recursively. Marked-content IDs
+    are intentionally not represented as structure objects and are never
+    modified by the inspector.
+    """
+    source = validate_input_file(source, suffixes=(".pdf",))
+    elements = []
+    with fitz.open(source) as doc:
+        if doc.needs_pass:
+            raise ValueError("Unlock the PDF before inspecting its semantic structure.")
+        catalog = doc.pdf_catalog()
+        kind, root_value = doc.xref_get_key(catalog, "StructTreeRoot")
+        if kind in {"null", "none"}:
+            return elements
+        root_refs = _refs(root_value)
+        if kind == "xref":
+            root_refs = _refs(root_value)
+        if not root_refs:
+            return elements
+        root = root_refs[0]
+        kind, kids = doc.xref_get_key(root, "K")
+        root_children = _refs(kids)
+        elements.append({
+            "xref": root, "parent_xref": None, "role": "Structure tree root",
+            "depth": 0, "children": root_children, "alt": "",
+            "actual_text": "", "language": "", "is_root": True,
+        })
+        pending = [(xref, root, 1) for xref in reversed(root_children)]
+        visited = set()
+        while pending and len(elements) < 5000:
+            xref, parent, depth = pending.pop()
+            if xref in visited or xref <= 0 or xref >= doc.xref_length():
+                continue
+            visited.add(xref)
+            role = _role(doc, xref)
+            if not role:
+                continue
+            child_kind, child_value = doc.xref_get_key(xref, "K")
+            children = _refs(child_value) if child_kind in {"array", "xref"} else []
+            alt_kind, alt_value = doc.xref_get_key(xref, "Alt")
+            actual_kind, actual_value = doc.xref_get_key(xref, "ActualText")
+            lang_kind, lang_value = doc.xref_get_key(xref, "Lang")
+            item = {
+                "xref": xref, "parent_xref": parent, "role": role,
+                "depth": depth, "children": children,
+                "alt": str(alt_value) if alt_kind not in {"null", "none"} else "",
+                "actual_text": str(actual_value) if actual_kind not in {"null", "none"} else "",
+                "language": str(lang_value) if lang_kind not in {"null", "none"} else "",
+            }
+            elements.append(item)
+            for child in reversed(children):
+                pending.append((child, xref, depth + 1))
+    return elements

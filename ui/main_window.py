@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.config import APP_NAME, VERSION
-from core.bundled_tools import bundled_executable
+from core.bundled_tools import bundled_executable, bundled_fynepdf_cli
 from core.advanced_pdf import AdvancedPDF
 from core.database import initialize_database, get_recent_documents, record_document, record_operation
 from core.ocr_engine import OCREngine
@@ -27,7 +27,8 @@ from core.pdf_engine import PDFEngine
 from core.smart_tools import SmartPDF
 from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
-from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
+from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata, pdfa_conversion_capabilities
+from core.accessibility_editor import inspect_structure_tree, edit_structure_tree
 from core.layout_editor import replace_text_with_style, replace_embedded_image, list_image_placements, replace_image_placement
 from core.annotations import add_highlight, add_note
 from core.office_bridge import pdf_to_docx, office_to_pdf, office_to_pdfua, libreoffice_status
@@ -387,6 +388,7 @@ class MainWindow(QMainWindow):
         l.addWidget(ActionCard("fa6s.file-circle-check", "Convert to PDF/A", "Use Ghostscript and an ICC profile; validate with veraPDF.", self.convert_pdfa))
         l.addWidget(ActionCard("fa6s.universal-access", "PDF/UA accessibility preflight", "Find common accessibility issues and remediation actions.", self.pdfua_preflight))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Fix PDF accessibility metadata", "Set document title and catalog language in a separate copy.", self.remediate_pdfua_metadata_ui))
+        l.addWidget(ActionCard("fa6s.universal-access", "Edit semantic tag tree", "Inspect existing tags; set Figure alt text, ActualText, language, table headers and safe reading order.", self.edit_pdf_structure_tree))
         l.addWidget(ActionCard("fa6s.universal-access", "Create tagged PDF/UA from Word", "Export a semantically structured Word document with LibreOffice tagged-PDF options.", self.create_pdfua_from_office))
         l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
         note = QLabel("Keep passwords and private certificates secure. Signature integrity and certificate trust are reported separately. PDF/UA requires semantic tagging, reading-order checks and human review; an automated preflight is not a compliance certificate.")
@@ -1130,8 +1132,9 @@ class MainWindow(QMainWindow):
             return
         confirm = QMessageBox.warning(
             self, "Review layout",
-            "This replaces searchable text using a white redaction area and a standard font. "
-            "It may change spacing and appearance. The source remains untouched; inspect the output.",
+            "Quillora attempts to reuse an embedded font and approximate the original style. "
+            "It reconstructs only uniform backgrounds and refuses textured or non-uniform artwork. "
+            "Shaping, kerning and line wrapping may change. The source remains untouched; inspect the output.",
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel
         )
@@ -1295,39 +1298,60 @@ class MainWindow(QMainWindow):
         source = self.choose_pdf("Select PDF to convert to PDF/A")
         if not source:
             return
-        icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
-        if icc:
-            use_default = QMessageBox.question(
-                self, "PDF/A colour profile",
-                "Use Quillora's bundled sRGB ICC profile?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes,
-            ) == QMessageBox.StandardButton.Yes
-            if not use_default:
+
+        capabilities = pdfa_conversion_capabilities()
+        profiles = capabilities["conversion_profiles"]
+        if not profiles:
+            QMessageBox.warning(
+                self, "PDF/A conversion unavailable",
+                "No supported PDF/A converter is bundled. Reinstall Quillora to restore its portable engines."
+            )
+            return
+
+        # FynePDF embeds its own output intent and needs no external ICC file.
+        # Only the Ghostscript fallback requires an ICC profile from the user.
+        icc = None
+        if not bundled_fynepdf_cli():
+            icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
+            if icc:
+                use_default = QMessageBox.question(
+                    self, "PDF/A colour profile",
+                    "Use Quillora's bundled sRGB ICC profile?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                ) == QMessageBox.StandardButton.Yes
+                if not use_default:
+                    icc = QFileDialog.getOpenFileName(
+                        self, "Select RGB ICC colour profile", "",
+                        "ICC profiles (*.icc *.icm)"
+                    )[0]
+            else:
                 icc = QFileDialog.getOpenFileName(
                     self, "Select RGB ICC colour profile", "",
                     "ICC profiles (*.icc *.icm)"
                 )[0]
-        else:
-            icc = QFileDialog.getOpenFileName(
-                self, "Select RGB ICC colour profile", "",
-                "ICC profiles (*.icc *.icm)"
-            )[0]
-        if not icc:
-            return
+            if not icc:
+                return
+
         profile, accepted = QInputDialog.getItem(
-            self, "PDF/A conversion", "Target profile:", ["2b", "1b", "3b"], 0, False
+            self, "PDF/A conversion", "Target profile:", profiles, 0, False
         )
         if not accepted:
             return
         output = self.save_pdf("Save PDF/A copy")
         if output:
             def show(result):
+                details = ""
+                engine_result = result.get("engine_result") or {}
+                if engine_result.get("problems"):
+                    details = "\n\nConverter notes:\n" + "\n".join(
+                        str(item) for item in engine_result["problems"][:12]
+                    )
                 QMessageBox.information(
                     self, "PDF/A conversion",
-                    f"Created: {result['path']}\nTarget: {result['profile']}\n\n"
-                    "Conversion is not proof of conformance. Run the bundled PDF/A validator "
-                    "and review any reported failures."
+                    f"Created: {result['path']}\nTarget: {result['profile']}\n"
+                    f"Conformance verified: {result['conformant']}\n\n"
+                    f"{result['message']}\n{result.get('validation_error') or ''}{details}"
                 )
             self.run_job(
                 lambda: convert_to_pdfa(source, output, icc, profile), show,
@@ -1378,6 +1402,104 @@ class MainWindow(QMainWindow):
                 lines.append("No basic preflight issues were detected. Semantic tagging and reading order still need human review.")
             QMessageBox.information(self, "PDF/UA accessibility preflight", "\n".join(lines)[:12000])
         self.run_job(lambda: accessibility_preflight(source), show, "Checking PDF accessibility")
+
+    def edit_pdf_structure_tree(self):
+        source = self.choose_pdf("Select tagged PDF for semantic remediation")
+        if not source:
+            return
+
+        def inspect():
+            return inspect_structure_tree(source)
+
+        def choose_action(elements):
+            if not elements:
+                QMessageBox.information(
+                    self, "No semantic structure",
+                    "No existing semantic structure elements were found. This editor deliberately does not invent tags or marked-content mappings. Start with a properly structured source document, such as Word/Writer, then export a tagged PDF."
+                )
+                return
+            labels = [
+                f"{'  ' * min(item['depth'], 8)}{item['role']} · object {item['xref']}"
+                + (f" · {item['alt'][:45]}" if item.get("alt") else "")
+                for item in elements
+            ]
+            selected, accepted = QInputDialog.getItem(
+                self, "Semantic structure tree", "Select a structure element:", labels, 0, False
+            )
+            if not accepted:
+                return
+            element = elements[labels.index(selected)]
+            actions = (["Reorder all direct children"] if element.get("is_root") else
+                       ["Set Figure alternative text", "Set accessible replacement text (ActualText)",
+                        "Set language", "Set table-header scope", "Set table-header ID",
+                        "Associate data cell with header IDs", "Reorder all direct children"])
+            action, accepted = QInputDialog.getItem(
+                self, "Structure remediation", f"{element['role']} · object {element['xref']}",
+                actions, 0, False
+            )
+            if not accepted:
+                return
+            edit = None
+            if action == "Set Figure alternative text":
+                value, ok = QInputDialog.getMultiLineText(self, "Figure alternative text", "Describe the meaningful image:")
+                if ok and value.strip():
+                    edit = {"action": "set_alt", "xref": element["xref"], "text": value}
+            elif action == "Set accessible replacement text (ActualText)":
+                value, ok = QInputDialog.getMultiLineText(self, "Accessible replacement text", "Text exposed to assistive technology:")
+                if ok and value.strip():
+                    edit = {"action": "set_actual_text", "xref": element["xref"], "text": value}
+            elif action == "Set language":
+                value, ok = QInputDialog.getText(self, "Structure language", "BCP 47 language (e.g. en-US):", text="en-US")
+                if ok and value.strip():
+                    edit = {"action": "set_language", "xref": element["xref"], "language": value}
+            elif action == "Set table-header scope":
+                value, ok = QInputDialog.getItem(self, "Table header scope", "Scope:", ["Row", "Column", "Both"], 0, False)
+                if ok:
+                    edit = {"action": "set_table_header_scope", "xref": element["xref"], "scope": value}
+            elif action == "Set table-header ID":
+                value, ok = QInputDialog.getText(self, "Table header ID", "Unique ID (e.g. col-name):")
+                if ok and value.strip():
+                    edit = {"action": "set_table_header_id", "xref": element["xref"], "identifier": value}
+            elif action == "Associate data cell with header IDs":
+                value, ok = QInputDialog.getText(self, "Table cell headers", "Header IDs separated by commas:")
+                if ok and value.strip():
+                    edit = {"action": "set_table_cell_headers", "xref": element["xref"],
+                            "header_ids": [part.strip() for part in value.split(",") if part.strip()]}
+            elif action == "Reorder all direct children":
+                children = element.get("children", [])
+                if not children:
+                    QMessageBox.information(self, "No direct children", "This structure element has no reorderable direct semantic children.")
+                    return
+                current = ",".join(str(value) for value in children)
+                value, ok = QInputDialog.getText(
+                    self, "Reading order", "Enter every direct child object number exactly once, comma-separated:",
+                    text=current
+                )
+                if ok and value.strip():
+                    try:
+                        order = [int(part.strip()) for part in value.split(",")]
+                    except ValueError:
+                        QMessageBox.warning(self, "Invalid order", "Use comma-separated PDF object numbers.")
+                        return
+                    edit = {"action": "reorder_children", "parent_xref": element["xref"],
+                            "ordered_xrefs": order}
+            if not edit:
+                return
+            output = self.save_pdf("Save accessibility-remediated copy")
+            if not output:
+                return
+            self.run_job(
+                lambda: edit_structure_tree(source, output, [edit]),
+                lambda result: QMessageBox.information(
+                    self, "Accessibility edit saved",
+                    f"Output: {result['path']}\nApplied edits: {len(result['applied'])}\n\n"
+                    "This is a targeted structure-tree edit, not proof of PDF/UA conformance. "
+                    "Run veraPDF and review reading order with a screen reader."
+                ),
+                "Updating semantic PDF structure"
+            )
+
+        self.run_job(inspect, choose_action, "Inspecting semantic structure tree")
 
     def replace_pdf_image(self):
         source = self.choose_pdf("Select PDF containing image to replace")

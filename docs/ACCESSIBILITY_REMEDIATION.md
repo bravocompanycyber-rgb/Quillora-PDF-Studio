@@ -1,6 +1,6 @@
 # Accessibility structure-tree remediation
 
-Quillora's `core.accessibility_editor.edit_structure_tree` API performs explicit edits to an existing tagged PDF. It does not infer semantics from coordinates or create a structure tree for an untagged PDF.
+Quillora's Security workspace now includes an **Edit semantic tag tree** action backed by `core.accessibility_editor.inspect_structure_tree` and `edit_structure_tree`. It lists the document structure root and existing semantic elements, then allows explicit edits to an existing tagged PDF. It does not infer semantics from coordinates or create a structure tree for an untagged PDF.
 
 ## Supported edits
 
@@ -29,7 +29,7 @@ edit_structure_tree(
 )
 ```
 
-Xrefs must be taken from the source PDF's actual structure tree; do not reuse them after saving a rewritten file. The selected parent must contain a complete array of direct structure-element references for reading-order edits.
+The UI obtains object references from the source document's read-only structure inspector. Xrefs must not be reused after saving a rewritten file. The selected parent must contain a complete array of direct structure-element references for reading-order edits. Mixed MCID arrays and non-zero object generations are rejected rather than rewritten.
 
 ## Important limitations
 

@@ -17,7 +17,7 @@ import fitz
 from PIL import Image, ImageChops
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
-from core.bundled_tools import bundled_executable
+from core.bundled_tools import bundled_executable, bundled_verapdf_cli
 
 
 class _PasswordProtectedPDF(ValueError):
@@ -655,7 +655,7 @@ class SmartPDF:
         profile = str(profile).lower().strip()
         if profile not in profiles:
             raise ValueError("Choose a supported PDF/A or PDF/UA validation profile.")
-        executable = (bundled_executable("verapdf", "bin", "verapdf.bat") or shutil.which("verapdf") or shutil.which("verapdf.bat"))
+        executable = (bundled_verapdf_cli() or shutil.which("verapdf") or shutil.which("verapdf.bat"))
         if not executable:
             raise FileNotFoundError(
                 "veraPDF was not found. Install the veraPDF desktop/CLI package and add its CLI to PATH."
@@ -719,6 +719,6 @@ class SmartPDF:
     def external_validator_status():
         """Detect standards validators without claiming conformance."""
         return {
-            "veraPDF": (bundled_executable("verapdf", "bin", "verapdf.bat") or shutil.which("verapdf") or shutil.which("verapdf.bat")),
+            "veraPDF": (bundled_verapdf_cli() or shutil.which("verapdf") or shutil.which("verapdf.bat")),
             "notes": "Bundled in the portable release; source builds may provide veraPDF on PATH. Availability is not conformance.",
         }
