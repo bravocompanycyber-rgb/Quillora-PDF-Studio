@@ -1,45 +1,68 @@
 # Quillora feature coverage
 
-This matrix deliberately separates implemented local capabilities from planned work. A visible button is not proof of a completed feature.
+This matrix distinguishes implemented features from partial workflows and planned work. A visible button is not proof of a completed feature.
 
 | Capability | Current status |
 |---|---|
-| Open and render PDF pages | Implemented in PDF engine |
-| Page count and text extraction | Implemented in PDF engine |
-| Merge, split, rotate, reorder pages | Implemented in PDF engine |
-| Delete selected pages | Implemented in 1.1 engine |
-| Structural compression | Implemented; reduction is not guaranteed |
-| PDF to PNG and image to PDF | Implemented in 1.1 engine |
-| AES-256 password protection | Implemented in 1.1 engine |
-| Extract selected pages / insert another PDF | Implemented in advanced engine |
-| Crop page boxes | Implemented in advanced engine |
-| Watermarks and page numbering | Implemented in advanced engine and tools UI |
-| Read/write document metadata | Implemented in advanced engine; read UI available |
-| Add bookmarks / table of contents | Implemented in advanced engine |
-| Permanent redaction of searchable text | Implemented in advanced engine and tools UI; scanned-only text needs OCR/manual review |
-| Local Tesseract image OCR | Implemented; native Tesseract required |
-| Searchable PDF OCR | Implemented; OCR output should be reviewed |
-| Atomic output writes and input validation | Implemented in 1.1 engine |
-| Background task infrastructure | Implemented as reusable infrastructure; each UI operation must be integrated |
-| Thumbnails, tabs and drag-and-drop | Planned / UI integration required |
-| Direct text and image editing | Planned; not equivalent to full desktop publishing |
-| Crop, insert, replace and extract page ranges | Planned |
-| Annotation authoring and comment export | Partial / planned |
-| Headers, footers and Bates numbering | Planned |
-| Fillable form creation and advanced form scripting | Planned |
-| Digital certificate signatures and validation | Planned; requires cryptographic and trust-store validation |
-| True permanent redaction and document sanitization | Planned; must be independently tested |
-| PDF/A and PDF/UA validation | Planned |
-| PDF compare and OCR correction workspace | Planned |
-| Office document conversion | Planned; requires fidelity testing and optional office conversion backend |
-| Batch jobs with per-file reports and cancellation | Planned |
-| AI summaries and semantic Q&A | Not included in the offline core |
-| Cloud collaboration and hosted e-sign workflows | Not included in the offline core |
+| Open and render PDF pages | Implemented |
+| Merge, split, rotate, reorder and delete pages | Implemented |
+| Lossless structural compression | Implemented; smart fast/balanced/maximum profiles report actual size change; reduction is not guaranteed |
+| PDF to PNG and image to PDF | Implemented |
+| AES-256 password protection | Implemented |
+| Extract / insert page ranges, crop page boxes | Implemented |
+| Watermarks, page numbering, metadata and bookmarks | Implemented |
+| Review annotations (highlight regions and sticky notes) | Implemented; coordinates are entered in PDF points and annotations are saved to a separate copy |
+| Permanent redaction of searchable text | Implemented with limitations; scanned-only text requires OCR and manual review |
+| Local Tesseract OCR and searchable PDF creation | Implemented; bundled in portable Windows release, source development may provide native Tesseract |
+| Document health inspection | Implemented: encryption, page count, text availability, images, forms, file size and common warnings |
+| Safe repair attempt | Implemented as best-effort two-engine recovery: PyMuPDF rewrite with bundled Ghostscript fallback; verifies output and preserves source; cannot recover every damaged file |
+| PDF text comparison | Implemented: page-by-page selectable-text diff; not pixel/layout comparison |
+| Basic searchable-text replacement | Partial: redaction plus embedded-font reuse when possible, with style approximation and overflow fitting; not pixel-perfect and may alter layout |
+| Basic AcroForm creation and filling | Implemented for text, checkbox and choice fields with duplicate-name, checkbox and max-length validation plus saved-value verification; geometry currently entered in PDF points |
+| Layout-aware text and image editing | Partial: embedded font reuse is attempted for searchable-text replacement with style/size/colour approximation and overflow fitting; per-placement image replacement removes the selected image paint operation from the output and preserves other placements; complex-font/layout fidelity still needs review |
+| Advanced form authoring and rules | Implemented: JSON-driven multi-field AcroForms, embedded declarative validation rules and safe numeric calculations; arbitrary PDF JavaScript is intentionally not executed |
+| Digital certificate signing and signature validation | Implemented with PKCS#12 certificates and pyHanko; cryptographic integrity is reported separately from trust against user-supplied CA roots; needs real certificate and Windows integration testing |
+| PDF/A conversion and validation | Partial: bundled Ghostscript conversion to PDF/A-1b/2b/3b with an ICC output intent; bundled veraPDF validates the wider profile set, but level A/U and level 4 conversion are not supported by this converter |
+| PDF/UA remediation | Partial: preflight checks title/language/outline, Table/TR/TH/TD structure, missing Figure alt text and unlabeled form fields; title/language metadata can be fixed, but semantic tag editing, associations and reading order still require accessible authoring and human review |
+| PDF/A and PDF/UA conformance validation | Implemented through bundled veraPDF and Java in portable release; source builds may provide them on PATH; a passing automated report is not a substitute for manual accessibility review |
+| Portable Windows runtime and native toolchain | Build pipeline bundles the Python runtime plus Tesseract, Ghostscript, LibreOffice, Java and veraPDF; clean-machine integration testing is still required |
+| Tagged PDF/UA export from Word/Writer | Implemented as a candidate export using LibreOffice tagged-PDF and PDF/UA options; source headings, language, table semantics and image alternatives must be authored correctly, then validate with veraPDF and human review |
+| Office documents to PDF | Implemented through bundled LibreOffice in the portable release for DOCX/DOC/ODT/RTF/PPTX/PPT/XLSX/XLS/ODS; source builds may provide it on PATH |
+| PDF to editable Word | Implemented as text/image reconstruction to DOCX; columns, tables, fonts and exact page layout require review |
+| Remote shared workspace | Not included by design; the desktop application exposes local-only processing |
+| Cloud real-time co-editing | Not implemented: no live simultaneous editing, hosted identity/permissions service or conflict-free collaborative editor |
+| Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
+| Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; smart compression compares verified lossless and optional lossy candidates and selects the smallest; skips soft-mask images and reports processed/skipped counts; review quality |
+| Batch jobs with per-file reports and cancellation | Implemented for batch PDF-to-image conversion and smart compression; cancellation stops before the next file and preserves completed outputs |
+| Automatic recovery from unreadable/corrupt PDFs | Best-effort only; no tool can guarantee recovery of every damaged file |
+| Office document round-trip editing | Partial: Office-to-PDF and PDF-to-DOCX are available; fidelity-guaranteed PDF-to-Office round trips are not |
+| Cloud collaboration and hosted e-sign workflows | Not included; Quillora is a local-only desktop application |
 
-## Benchmark scope
+## Smart maintenance principles
 
-The feature roadmap is benchmarked against publicly listed Acrobat, Foxit and PDF-XChange capabilities. Their paid offerings include combinations of advanced editing, OCR, compare, forms, redaction, signatures, accessibility and document-management workflows. Quillora aims to offer useful local-first alternatives without subscription locks, while respecting the fact that some features require specialist engineering and external trust infrastructure.
+- The original input is never overwritten by repair, compression, text replacement or form creation.
+- Repair is best-effort. A file that cannot be opened or has missing objects may not be recoverable.
+- Smart structural compression is lossless. Separate image compression is lossy and may reduce image clarity; images with transparency masks are skipped. Some PDFs are already optimized and may not shrink.
+- Text comparison only sees selectable text. It does not compare visual appearance, scanned text, images, handwriting or layout.
+- Style-aware text replacement covers the old searchable text area and approximates the source style. Original embedded fonts, kerning, text shaping and line wrapping are not guaranteed; review every edited page.
+- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together. Per-placement replacement removes the selected image painting operation from the output before inserting the replacement; other placements sharing the image remain. The source PDF is never modified.
+- Advanced form rules are stored as JSON in a PDF attachment. Quillora deliberately does not execute arbitrary PDF JavaScript. Supported operations include required/format/length/range/choice checks and sum/subtract/multiply/divide calculations.
+- Certificate signatures are cryptographic signatures, not a drawn signature. A mathematically intact signature can still be untrusted; configure trusted CA roots separately. Any post-signing modification may invalidate the signature.
+- Ghostscript conversion only targets PDF/A conformance level B for versions 1–3. Run veraPDF against the output; metadata alone is not proof of conformance.
+- PDF/UA remediation cannot be reliably automated from visual appearance alone. Preflight now inspects semantic Table/TR/TH/TD tags, Figure alternative text and form labels, but correct header associations, reading order, semantic structure and image meaning still require human review.
+- PDF/A and PDF/UA validation uses bundled veraPDF/Java in the portable release. Validation is not conversion; PDF/UA automated checks do not replace human accessibility review.
 
-## Safety-critical document operations
+## Licensing and release readiness
 
-Redaction, signatures, sanitization, accessibility conformance and PDF/A conformance must not be advertised as production-ready until test suites verify their actual semantics. A black rectangle over text is not redaction. The current phrase-redaction engine operates on searchable PDF text; image-only scans must be OCR-processed or manually reviewed and are not automatically redacted by phrase search. A drawn signature image is not a certificate-backed digital signature.
+PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercial distribution must resolve that license or replace the dependency. Review `docs/THIRD_PARTY_NOTICES.md` before publishing binaries. Certificate signing, Ghostscript conversion and veraPDF validation require Windows integration testing with real certificates, ICC profiles and representative PDFs before commercial release.
+
+
+
+## Privacy and local data handling
+
+- No document upload or telemetry is performed by local processing workflows.
+- Document names, absolute paths, extracted text and operation history are not written to persistent application storage.
+- Startup removes the legacy SQLite database, including document/history tables and its WAL/SHM sidecars; no persistent document database is used.
+- Application logging uses a non-persistent NullHandler; diagnostic exception details are not written to Quillora log files.
+- Self-repair clears only the application-owned temporary directory. It does not delete source PDFs or files in user-selected output folders.
+- Windows, antivirus, backup, indexing and third-party applications may independently retain copies or metadata outside Quillora's control.

@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import itertools
 import logging
+import os
+import json
+import threading
 from pathlib import Path
 
 import qtawesome as qta
 from PySide6.QtCore import Qt, QSize, QUrl
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
@@ -15,10 +19,19 @@ from PySide6.QtWidgets import (
 )
 
 from core.config import APP_NAME, VERSION
+from core.bundled_tools import bundled_executable
 from core.advanced_pdf import AdvancedPDF
 from core.database import initialize_database, get_recent_documents, record_document, record_operation
 from core.ocr_engine import OCREngine
 from core.pdf_engine import PDFEngine
+from core.smart_tools import SmartPDF
+from core.diagnostics import run_diagnostics, repair_local_environment
+from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
+from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
+from core.layout_editor import replace_text_with_style, replace_embedded_image, list_image_placements, replace_image_placement
+from core.annotations import add_highlight, add_note
+from core.office_bridge import pdf_to_docx, office_to_pdf, office_to_pdfua, libreoffice_status
+from core.form_builder import create_advanced_form, fill_advanced_form, validate_advanced_form
 from core.workers import TaskRunner
 
 log = logging.getLogger("quillora.ui")
@@ -74,17 +87,29 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} | Bravo Company")
-        self.setMinimumSize(1080, 700)
-        self.resize(1450, 900)
+        screen = QGuiApplication.primaryScreen()
+        available = screen.availableGeometry() if screen else None
+        screen_width = available.width() if available else 1366
+        screen_height = available.height() if available else 768
+        min_width = min(980, max(720, screen_width - 40))
+        min_height = min(650, max(500, screen_height - 60))
+        self.setMinimumSize(min_width, min_height)
+        self.resize(min(1450, max(min_width, int(screen_width * 0.88))),
+                    min(900, max(min_height, int(screen_height * 0.88))))
         self.setStyleSheet(STYLE)
         self.setAcceptDrops(True)
         initialize_database()
         self.current_pdf = None
         self.current_page = 0
         self.total_pages = 0
+        self._thumbnail_loaded = set()
+        self._thumbnail_pending = set()
         self._ids = itertools.count(1)
         self._callbacks = {}
-        self.runner = TaskRunner(self, max_threads=3)
+        # Keep background work conservative on low-core machines.
+        cpu_count = os.cpu_count() or 2
+        worker_count = max(1, min(4, cpu_count // 2))
+        self.runner = TaskRunner(self, max_threads=worker_count)
         self.runner.job_started.connect(lambda _: self.progress.show())
         self.runner.job_succeeded.connect(self._job_success)
         self.runner.job_failed.connect(self._job_error)
@@ -165,6 +190,11 @@ class MainWindow(QMainWindow):
         shell.addWidget(content, 1)
         self.setCentralWidget(root)
         self.setStatusBar(QStatusBar())
+        self._batch_cancel_event = None
+        self.cancel_batch_button = QPushButton("Cancel batch")
+        self.cancel_batch_button.setEnabled(False)
+        self.cancel_batch_button.clicked.connect(self.cancel_batch)
+        self.statusBar().addPermanentWidget(self.cancel_batch_button)
 
     def heading(self, title, subtitle):
         w = QWidget()
@@ -212,8 +242,9 @@ class MainWindow(QMainWindow):
         self.dashboard_card(grid, 0, 1, "fa6s.scissors", "Split PDF", "Export each page separately.", self.split_pdf)
         self.dashboard_card(grid, 1, 0, "fa6s.file-zipper", "Compress PDF", "Optimize PDF structure and streams.", self.compress_pdf)
         self.dashboard_card(grid, 1, 1, "fa6s.images", "PDF to images", "Export pages as PNG files.", self.convert_pdf_images)
+        self.dashboard_card(grid, 2, 0, "fa6s.stethoscope", "System self-check", "Detect missing dependencies and repair app-owned folders safely.", self.system_self_check)
         l.addLayout(grid)
-        l.addWidget(QLabel("Recent documents"))
+        l.addWidget(QLabel("Recent documents are not stored on this device"))
         self.recent = QListWidget()
         self.recent.setMaximumHeight(145)
         self.recent.itemDoubleClicked.connect(lambda item: self.open_pdf(item.data(Qt.ItemDataRole.UserRole)))
@@ -285,7 +316,23 @@ class MainWindow(QMainWindow):
             ("fa6s.user-secret", "Redact text", "Permanently remove matching searchable text.", self.redact_text),
             ("fa6s.file-export", "Extract page range", "Create a PDF from selected page numbers.", self.extract_pages),
             ("fa6s.file-import", "Insert another PDF", "Insert pages from another PDF.", self.insert_pages),
-            ("fa6s.circle-info", "View metadata", "Inspect the PDF document properties.", self.view_metadata)
+            ("fa6s.circle-info", "View metadata", "Inspect the PDF document properties.", self.view_metadata),
+            ("fa6s.stethoscope", "Document health check", "Detect common issues, scans, size and form fields.", self.inspect_document),
+            ("fa6s.screwdriver-wrench", "Repair PDF copy", "Rebuild and verify a separate copy; preserve the original.", self.repair_pdf),
+            ("fa6s.file-zipper", "Smart compression", "Choose a lossless optimization level and compare file sizes.", self.smart_compress),
+            ("fa6s.code-compare", "Compare documents", "Find page-by-page selectable-text changes.", self.compare_documents),
+            ("fa6s.images", "Visual comparison", "Render both PDFs and save difference images.", self.visual_compare_documents),
+            ("fa6s.file-zipper", "Image compression", "Downsample and recompress embedded images; review quality.", self.compress_pdf_images),
+            ("fa6s.file-word", "PDF to editable DOCX", "Reconstruct editable text and images in a Word document.", self.export_pdf_to_docx),
+            ("fa6s.file-pdf", "Office to PDF", "Convert Word, Excel, PowerPoint and OpenDocument files using LibreOffice.", self.convert_office_to_pdf),
+            ("fa6s.highlighter", "Highlight area", "Add a review highlight to a page region.", self.highlight_pdf_area),
+            ("fa6s.note-sticky", "Add note", "Attach a reviewer note to a page.", self.add_pdf_note),
+            ("fa6s.pen-to-square", "Replace text", "Retain approximate original text style; inspect edited layout.", self.replace_pdf_text),
+            ("fa6s.image", "Replace image placement", "Visually replace one image occurrence without changing other placements.", self.replace_pdf_image),
+            ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field),
+            ("fa6s.list-check", "Advanced form builder", "Create multiple fields from a JSON layout and embed validation rules.", self.create_advanced_form_ui),
+            ("fa6s.list-check", "Validate and fill form", "Apply required, format, range, choice and calculation rules before saving.", self.fill_advanced_form_ui),
+            ("fa6s.pen-to-square", "Fill PDF form", "Inspect and fill existing AcroForm fields in a new copy.", self.fill_pdf_form)
         ]
         for i, (ico, title, desc, fn) in enumerate(cards):
             grid.addWidget(ActionCard(ico, title, desc, fn), i // 3, i % 3)
@@ -324,7 +371,9 @@ class MainWindow(QMainWindow):
         l = QVBoxLayout(p)
         l.addWidget(self.heading("Batch Center", "Process groups of files and keep originals unchanged."))
         l.addWidget(ActionCard("fa6s.images", "Batch PDF to PNG", "Render each PDF into a separate folder.", self.batch_convert))
-        l.addWidget(ActionCard("fa6s.file-zipper", "Batch compression", "Optimize a group of PDFs with per-file failure reporting.", self.batch_compress))
+        l.addWidget(ActionCard("fa6s.file-zipper", "Batch compression", "Choose the smallest verified output for each PDF.", self.batch_compress))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Batch PDF recovery", "Repair a group of PDFs without modifying their originals.", self.batch_repair_pdfs))
+        l.addWidget(ActionCard("fa6s.file-pen", "Batch form filling", "Apply one validated JSON field set to multiple PDF forms.", self.batch_fill_forms))
         l.addStretch()
         self.stack.addWidget(p)
 
@@ -333,7 +382,14 @@ class MainWindow(QMainWindow):
         l = QVBoxLayout(p)
         l.addWidget(self.heading("Document Security", "Protect local PDF copies with encryption."))
         l.addWidget(ActionCard("fa6s.lock", "Password-protect PDF", "Apply AES-256 encryption to a new output copy.", self.protect_pdf))
-        note = QLabel("Keep passwords safe. Losing the password may make the protected document inaccessible. A drawn signature is not a certificate-backed digital signature.")
+        l.addWidget(ActionCard("fa6s.file-signature", "Certificate digital signature", "Sign a PDF with a PKCS#12 certificate.", self.certificate_sign_document))
+        l.addWidget(ActionCard("fa6s.shield-halved", "Verify signatures", "Inspect signature integrity and certificate trust.", self.verify_document_signatures))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Convert to PDF/A", "Use Ghostscript and an ICC profile; validate with veraPDF.", self.convert_pdfa))
+        l.addWidget(ActionCard("fa6s.universal-access", "PDF/UA accessibility preflight", "Find common accessibility issues and remediation actions.", self.pdfua_preflight))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Fix PDF accessibility metadata", "Set document title and catalog language in a separate copy.", self.remediate_pdfua_metadata_ui))
+        l.addWidget(ActionCard("fa6s.universal-access", "Create tagged PDF/UA from Word", "Export a semantically structured Word document with LibreOffice tagged-PDF options.", self.create_pdfua_from_office))
+        l.addWidget(ActionCard("fa6s.file-circle-check", "Validate PDF/A or PDF/UA", "Run veraPDF conformance checks when the validator is installed.", self.validate_pdf_standard))
+        note = QLabel("Keep passwords and private certificates secure. Signature integrity and certificate trust are reported separately. PDF/UA requires semantic tagging, reading-order checks and human review; an automated preflight is not a compliance certificate.")
         note.setObjectName("Muted")
         note.setWordWrap(True)
         l.addWidget(note)
@@ -394,11 +450,18 @@ class MainWindow(QMainWindow):
         self._callbacks.pop(job, None)
         log.error("Background task failed: %s\n%s", error, detail)
         QMessageBox.critical(self, "Operation failed", error)
-        self.statusBar().showMessage("Failed. See logs/quillora.log.", 8000)
+        self.statusBar().showMessage("Failed. Quillora does not save document-processing logs.", 8000)
 
     def _job_finished(self, job):
         if not self.runner.active_job_ids():
             self.progress.hide()
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+
+    def cancel_batch(self):
+        if self._batch_cancel_event is not None:
+            self._batch_cancel_event.set()
+            self.statusBar().showMessage("Cancellation requested; finishing the current file safely.", 5000)
 
     def done(self, title, result):
         QMessageBox.information(self, title, str(result))
@@ -415,6 +478,10 @@ class MainWindow(QMainWindow):
     def choose_folder(self, title="Choose output folder"):
         return QFileDialog.getExistingDirectory(self, title)
 
+    def _thumbnail_key(self, source, index):
+        stat = Path(source).stat()
+        return (str(Path(source).resolve()), stat.st_mtime_ns, stat.st_size, int(index))
+
     def open_pdf(self, path=None):
         path = path or self.choose_pdf("Open PDF")
         if not path:
@@ -429,33 +496,101 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Empty PDF", "This PDF contains no pages.")
             return
         self.current_pdf, self.total_pages, self.current_page = source, count, 0
+        self._thumbnail_loaded.clear()
+        self._thumbnail_pending.clear()
         record_document(source.name, source, "opened")
         self.page_list.clear()
         for index in range(count):
             item = QListWidgetItem(f"Page {index + 1}")
             item.setData(Qt.ItemDataRole.UserRole, index)
             self.page_list.addItem(item)
-        self.page_list.setCurrentRow(0)
         self.page_info.setText(f"{count} pages • {source.name}")
         self.show_page(1)
         self.refresh_recent()
         self.load_thumbnails(source, count)
+        self.page_list.setCurrentRow(0)
         self.render_current()
 
     def load_thumbnails(self, source, count):
-        limit = min(count, 80)
+        # Render a small initial window. Remaining thumbnails are generated only
+        # when a page is selected, avoiding a large memory spike on long PDFs.
+        indexes = list(range(min(count, 16)))
+        keys = []
+        for index in indexes:
+            try:
+                key = self._thumbnail_key(source, index)
+            except OSError:
+                continue
+            if key not in self._thumbnail_loaded and key not in self._thumbnail_pending:
+                keys.append((index, key))
+                self._thumbnail_pending.add(key)
+        if not keys:
+            return
+
         def build():
-            return [PDFEngine.render_page(source, i, zoom=0.25) for i in range(limit)]
-        def ready(images):
-            for i, data in enumerate(images):
-                if i >= self.page_list.count():
-                    break
+            rendered = []
+            for index, key in keys:
+                try:
+                    rendered.append((index, key, PDFEngine.render_page(source, index, zoom=0.20), None))
+                except Exception as exc:
+                    rendered.append((index, key, None, str(exc)))
+            return rendered
+
+        def ready(rendered):
+            for index, key, data, error in rendered:
+                self._thumbnail_pending.discard(key)
+                if error or data is None:
+                    continue
+                if self.current_pdf != source or index >= self.page_list.count():
+                    continue
+                try:
+                    if self._thumbnail_key(source, index) != key:
+                        continue
+                except OSError:
+                    continue
                 img = QImage.fromData(data)
                 if not img.isNull():
-                    self.page_list.item(i).setIcon(QIcon(QPixmap.fromImage(img)))
-            if count > limit:
-                self.statusBar().showMessage(f"Showing thumbnails for the first {limit} pages; all {count} pages remain available.", 7000)
-        self.run_job(build, ready, "Creating page thumbnails")
+                    self.page_list.item(index).setIcon(QIcon(QPixmap.fromImage(img)))
+                    self._thumbnail_loaded.add(key)
+            if count > len(indexes):
+                self.statusBar().showMessage(
+                    f"Thumbnails for the first {len(indexes)} pages are ready; others load when selected.",
+                    7000,
+                )
+        self.run_job(build, ready, "Creating initial page thumbnails")
+
+    def load_thumbnail(self, source, index):
+        try:
+            key = self._thumbnail_key(source, index)
+        except OSError:
+            return
+        if key in self._thumbnail_loaded or key in self._thumbnail_pending:
+            return
+        self._thumbnail_pending.add(key)
+
+        def build():
+            try:
+                return PDFEngine.render_page(source, index, zoom=0.20), None
+            except Exception as exc:
+                return None, str(exc)
+
+        def ready(result):
+            self._thumbnail_pending.discard(key)
+            data, error = result
+            if error or data is None or self.current_pdf != source:
+                return
+            try:
+                if self._thumbnail_key(source, index) != key:
+                    return
+            except OSError:
+                return
+            if not 0 <= index < self.page_list.count():
+                return
+            image = QImage.fromData(data)
+            if not image.isNull():
+                self.page_list.item(index).setIcon(QIcon(QPixmap.fromImage(image)))
+                self._thumbnail_loaded.add(key)
+        self.run_job(build, ready, f"Rendering thumbnail for page {index + 1}")
 
     def render_current(self):
         if not self.current_pdf:
@@ -477,6 +612,7 @@ class MainWindow(QMainWindow):
     def _select_page(self, row):
         if row >= 0 and self.current_pdf:
             self.current_page = self.page_list.item(row).data(Qt.ItemDataRole.UserRole)
+            self.load_thumbnail(self.current_pdf, self.current_page)
             self.render_current()
 
     def previous_page(self):
@@ -573,6 +709,30 @@ class MainWindow(QMainWindow):
                 return output
             self.run_job(extract, lambda result: self.done("Text extracted", result), "Extracting text")
 
+
+    def validate_pdf_standard(self):
+        source = self.choose_pdf("Select PDF to validate")
+        if not source:
+            return
+        profiles = ["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u", "4", "4e", "4f", "ua1", "ua2"]
+        profile, ok = QInputDialog.getItem(
+            self, "Conformance validation", "Validation profile:", profiles, 3, False
+        )
+        if not ok:
+            return
+        def show(result):
+            lines = [
+                f"File: {result['file']}",
+                f"Profile: {result['profile']}",
+                "Result: " + ("COMPLIANT" if result["compliant"] else "NOT COMPLIANT"),
+                "", result["note"],
+            ]
+            for item in result["results"]:
+                lines.append(f"{item['profile']}: {item['statement']}")
+            QMessageBox.information(self, "Conformance validation", "\n".join(lines)[:12000])
+        self.run_job(lambda: SmartPDF.validate_conformance(source, profile), show,
+                     "Validating PDF conformance")
+
     def protect_pdf(self):
         source = self.choose_pdf("Select PDF to protect")
         if not source:
@@ -593,7 +753,7 @@ class MainWindow(QMainWindow):
             for lang in langs:
                 self.language.addItem(lang, lang)
         else:
-            self.ocr_status.setText("Tesseract was not detected. Install the Tesseract desktop application and language data to enable OCR. Other PDF tools remain available.")
+            self.ocr_status.setText("The bundled OCR engine is unavailable. Run Quillora's system self-check or reinstall the portable application. Other PDF tools remain available.")
 
     def searchable_pdf(self):
         source = self.choose_pdf("Select scanned PDF")
@@ -618,20 +778,34 @@ class MainWindow(QMainWindow):
         folder = self.choose_folder("Batch output folder") if files else ""
         if not files or not folder:
             return
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
         def work():
             good, bad = [], []
             for file in files:
+                if cancel_event.is_set():
+                    break
                 try:
-                    result = PDFEngine.pdf_to_images(file, Path(folder) / Path(file).stem)
+                    base = Path(folder) / Path(file).stem
+                    target = base
+                    suffix = 2
+                    while target.exists():
+                        target = Path(f"{base}_{suffix}")
+                        suffix += 1
+                    result = PDFEngine.pdf_to_images(file, target)
                     good.append((file, len(result)))
                 except Exception as exc:
                     bad.append((file, str(exc)))
-            return good, bad
+            return good, bad, cancel_event.is_set()
         def report(result):
-            good, bad = result
-            record_operation("batch PDF to images", files, folder, "partial" if bad else "completed")
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            state = "cancelled" if cancelled else "partial" if bad else "completed"
+            record_operation("batch PDF to images", files, folder, state)
             QMessageBox.information(self, "Batch results",
-                f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
+                f"Successful: {len(good)}\nFailed: {len(bad)}\nCancelled: {cancelled}\n\n" +
                 "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
         self.run_job(work, report, "Batch converting")
 
@@ -640,23 +814,609 @@ class MainWindow(QMainWindow):
         folder = self.choose_folder("Batch output folder") if files else ""
         if not files or not folder:
             return
+        level, accepted = QInputDialog.getItem(
+            self, "Batch smart compression", "Optimization level:",
+            ["balanced", "maximum", "fast"], 0, False
+        )
+        if not accepted:
+            return
+        mode, accepted = QInputDialog.getItem(
+            self, "Batch image handling", "Image optimization:",
+            ["Lossless only", "Allow lossy image reduction"], 0, False
+        )
+        if not accepted:
+            return
+        allow_lossy = mode.startswith("Allow")
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
+
         def work():
             good, bad = [], []
             for file in files:
+                if cancel_event.is_set():
+                    break
                 try:
                     dest = Path(folder) / f"{Path(file).stem}_compressed.pdf"
-                    PDFEngine.compress_pdf(file, dest)
+                    suffix = 2
+                    while dest.exists():
+                        dest = Path(folder) / f"{Path(file).stem}_compressed_{suffix}.pdf"
+                        suffix += 1
+                    result = SmartPDF.smart_compress(
+                        file, dest, level=level, allow_lossy=allow_lossy
+                    )
+                    good.append((str(dest), result["saved_bytes"], result["lossy"]))
+                except Exception as exc:
+                    bad.append((file, str(exc)))
+            return good, bad, cancel_event.is_set()
+
+        def report(result):
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            state = "cancelled" if cancelled else "partial" if bad else "completed"
+            record_operation("batch smart compression", files, folder, state)
+            total_saved = sum(item[1] for item in good)
+            lossy_count = sum(1 for item in good if item[2])
+            lines = [
+                f"Successful: {len(good)}",
+                f"Failed: {len(bad)}",
+                f"Cancelled: {cancelled}",
+                f"Total space saved: {total_saved:,} bytes",
+                f"Files using lossy image reduction: {lossy_count}",
+                "",
+            ]
+            lines.extend(f"{Path(path).name}: saved {saved:,} bytes" for path, saved, _ in good[:12])
+            lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:8])
+            QMessageBox.information(self, "Batch smart compression results", "\n".join(lines))
+        self.run_job(work, report, "Batch smart compression")
+
+    def batch_repair_pdfs(self):
+        files = QFileDialog.getOpenFileNames(self, "Select PDFs to repair", "", "PDF (*.pdf)")[0]
+        folder = self.choose_folder("Batch recovery output folder") if files else ""
+        if not files or not folder:
+            return
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
+
+        def work():
+            good, bad = [], []
+            for file in files:
+                if cancel_event.is_set():
+                    break
+                try:
+                    dest = Path(folder) / f"{Path(file).stem}_recovered.pdf"
+                    suffix = 2
+                    while dest.exists():
+                        dest = Path(folder) / f"{Path(file).stem}_recovered_{suffix}.pdf"
+                        suffix += 1
+                    SmartPDF.repair(file, dest)
                     good.append(str(dest))
                 except Exception as exc:
                     bad.append((file, str(exc)))
-            return good, bad
+            return good, bad, cancel_event.is_set()
+
         def report(result):
-            good, bad = result
-            record_operation("batch compression", files, folder, "partial" if bad else "completed")
-            QMessageBox.information(self, "Batch results",
-                f"Successful: {len(good)}\nFailed: {len(bad)}\n\n" +
-                "\n".join(f"{Path(p).name}: {e}" for p, e in bad[:8]))
-        self.run_job(work, report, "Batch compressing")
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            record_operation("batch PDF recovery", files, folder, "cancelled" if cancelled else "completed")
+            lines = [f"Recovered: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
+            lines.extend(Path(path).name for path in good[:15])
+            lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
+            QMessageBox.information(self, "Batch recovery report", "\\n".join(lines))
+        self.run_job(work, report, "Batch PDF recovery")
+
+    def batch_fill_forms(self):
+        files = QFileDialog.getOpenFileNames(self, "Select PDF forms", "", "PDF (*.pdf)")[0]
+        if not files:
+            return
+        values_path = QFileDialog.getOpenFileName(
+            self, "Select JSON values file", "", "JSON (*.json)"
+        )[0]
+        if not values_path:
+            return
+        try:
+            values = json.loads(Path(values_path).read_text(encoding="utf-8"))
+            if not isinstance(values, dict) or not values:
+                raise ValueError("The JSON file must contain a non-empty object of field names and values.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Invalid form values", str(exc))
+            return
+        folder = self.choose_folder("Batch filled-form output folder")
+        if not folder:
+            return
+        cancel_event = threading.Event()
+        self._batch_cancel_event = cancel_event
+        self.cancel_batch_button.setEnabled(True)
+
+        def work():
+            good, bad = [], []
+            for file in files:
+                if cancel_event.is_set():
+                    break
+                try:
+                    dest = Path(folder) / f"{Path(file).stem}_filled.pdf"
+                    suffix = 2
+                    while dest.exists():
+                        dest = Path(folder) / f"{Path(file).stem}_filled_{suffix}.pdf"
+                        suffix += 1
+                    result = SmartPDF.fill_form_fields(file, dest, values)
+                    good.append((str(dest), result["updated_count"]))
+                except Exception as exc:
+                    bad.append((file, str(exc)))
+            return good, bad, cancel_event.is_set()
+
+        def report(result):
+            good, bad, cancelled = result
+            self.cancel_batch_button.setEnabled(False)
+            self._batch_cancel_event = None
+            record_operation("batch form filling", files, folder, "cancelled" if cancelled else "completed")
+            lines = [f"Filled: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
+            lines.extend(f"{Path(path).name}: {count} field(s)" for path, count in good[:15])
+            lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
+            QMessageBox.information(self, "Batch form-filling report", "\\n".join(lines))
+        self.run_job(work, report, "Batch form filling")
+
+    def system_self_check(self):
+        def show(report):
+            lines = ["Overall status: " + ("HEALTHY" if report["healthy"] else "ATTENTION REQUIRED"), ""]
+            for item in report["checks"]:
+                status = "OK" if item["ok"] else ("OPTIONAL" if item["optional"] else "FAILED")
+                lines.append(f"[{status}] {item['name']}: {item['detail']}")
+            message = "\n".join(lines)
+            if report["failed_count"]:
+                answer = QMessageBox.warning(
+                    self, "Quillora system check",
+                    message + "\n\nRepair app-owned folders and database?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes
+                )
+                if answer == QMessageBox.StandardButton.Yes:
+                    def repaired(result):
+                        QMessageBox.information(self, "Local repair", result["message"])
+                        self.run_job(run_diagnostics, show, "Verifying repaired environment")
+                    self.run_job(repair_local_environment, repaired, "Repairing local environment")
+                    return
+            QMessageBox.information(self, "Quillora system check", message[:12000])
+        self.run_job(run_diagnostics, show, "Checking application environment")
+
+    def inspect_document(self):
+        source = self.choose_pdf("Select PDF to inspect")
+        if not source:
+            return
+        def show(report):
+            lines = [
+                f"File: {report['file']}",
+                f"Size: {report['size_bytes']:,} bytes",
+                f"Pages: {report['pages']}",
+                f"Images: {report['image_count']}",
+                f"Selectable text: {report['text_characters']:,} characters",
+                f"Form fields: {report['form_fields']}",
+                f"Health: {report['health']}",
+            ]
+            if report["warnings"]:
+                lines.extend(["", "Findings:"] + [f"• {item}" for item in report["warnings"]])
+            QMessageBox.information(self, "Document health report", "\n".join(lines))
+        self.run_job(lambda: SmartPDF.inspect(source), show, "Inspecting document")
+
+    def repair_pdf(self):
+        source = self.choose_pdf("Select PDF to repair")
+        output = self.save_pdf("Save repaired copy") if source else ""
+        if source and output:
+            self.run_job(lambda: SmartPDF.repair(source, output),
+                         lambda result: self.done("Verified repair copy created", result),
+                         "Repairing and verifying PDF")
+
+    def smart_compress(self):
+        source = self.choose_pdf("Select PDF to compress")
+        if not source:
+            return
+        level, ok = QInputDialog.getItem(
+            self, "Smart compression", "Structural optimization:",
+            ["balanced", "maximum", "fast"], 0, False
+        )
+        if not ok:
+            return
+        mode, ok = QInputDialog.getItem(
+            self, "Image optimization", "How should images be handled?",
+            ["Lossless only", "Smart size reduction (may reduce image quality)"], 0, False
+        )
+        if not ok:
+            return
+        allow_lossy = mode.startswith("Smart")
+        output = self.save_pdf("Save optimized PDF copy")
+        if not output:
+            return
+        def show(result):
+            message = (
+                f"Original: {result['before_bytes']:,} bytes\n"
+                f"Output: {result['after_bytes']:,} bytes\n"
+                f"Reduction: {result['reduction_percent']:.2f}%\n"
+                f"Selected: {result['selected_profile']}\n"
+                f"Lossy image changes: {'Yes' if result['lossy'] else 'No'}\n\n"
+                f"{result['message']}"
+            )
+            QMessageBox.information(self, "Smart compression report", message)
+            self.refresh_recent()
+        self.run_job(
+            lambda: SmartPDF.smart_compress(source, output, level, allow_lossy),
+            show, "Finding the smallest verified PDF output"
+        )
+
+    def compare_documents(self):
+        first = self.choose_pdf("Select first PDF")
+        second = self.choose_pdf("Select second PDF") if first else ""
+        if not first or not second:
+            return
+        def show(result):
+            lines = [
+                f"First document: {result['first_pages']} pages",
+                f"Second document: {result['second_pages']} pages",
+                f"Pages with differences: {result['changed_pages']}", "",
+            ]
+            for item in result["changes"][:30]:
+                lines.append(f"--- Page {item['page']} ({item['status']}) ---")
+                lines.extend(item["diff"][:24])
+                lines.append("")
+            lines.extend(["", "Comparison scope: " + result["method"], result["limitation"]])
+            QMessageBox.information(self, "PDF comparison", "\n".join(lines)[:12000])
+        self.run_job(lambda: SmartPDF.compare(first, second), show,
+                     "Comparing document text")
+
+
+    def compress_pdf_images(self):
+        source = self.choose_pdf("Select PDF for image compression")
+        if not source:
+            return
+        quality, ok = QInputDialog.getInt(self, "Image compression", "JPEG quality (35–95):", 75, 35, 95)
+        if not ok:
+            return
+        dimension, ok = QInputDialog.getInt(self, "Image compression", "Maximum image dimension:", 2000, 500, 10000, 100)
+        if not ok:
+            return
+        confirm = QMessageBox.warning(
+            self, "Lossy image compression",
+            "This may reduce image clarity. The original PDF remains untouched. Review the output.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel
+        )
+        if confirm != QMessageBox.StandardButton.Ok:
+            return
+        output = self.save_pdf("Save image-optimized PDF")
+        if not output:
+            return
+        def show(result):
+            QMessageBox.information(self, "Image compression report",
+                f"Images optimized: {result['images_processed']}\\n"
+                f"Images skipped: {result['images_skipped']}\\n"
+                f"Original: {result['before_bytes']:,} bytes\\n"
+                f"Output: {result['after_bytes']:,} bytes\\n"
+                f"Reduction: {result['reduction_percent']:.2f}%\\n\\n{result['message']}")
+        self.run_job(lambda: SmartPDF.compress_images(source, output, quality, dimension),
+                     show, "Optimizing embedded images")
+
+    def visual_compare_documents(self):
+        first = self.choose_pdf("Select original PDF")
+        second = self.choose_pdf("Select revised PDF") if first else ""
+        folder = self.choose_folder("Choose visual difference output folder") if second else ""
+        if not first or not second or not folder:
+            return
+        def show(result):
+            lines = [
+                f"First document: {result['first_pages']} pages",
+                f"Second document: {result['second_pages']} pages",
+                f"Pages compared: {result['compared_pages']}",
+                f"Pages with visual differences: {result['changed_pages']}",
+                "", result["method"], result["limitation"],
+                "", f"Difference images: {result['output_directory']}",
+            ]
+            for item in result["changes"][:40]:
+                lines.append(f"Page {item['page']}: {item['status']} ({item['changed_percent']:.3f}% changed)")
+            QMessageBox.information(self, "Visual comparison report", "\\n".join(lines)[:12000])
+        self.run_job(lambda: SmartPDF.visual_compare(first, second, folder),
+                     show, "Rendering and comparing PDF pages")
+
+    def replace_pdf_text(self):
+        source = self.choose_pdf("Select PDF to edit")
+        if not source:
+            return
+        old, ok = QInputDialog.getText(self, "Replace searchable text", "Find exact phrase:")
+        if not ok or not old.strip():
+            return
+        new, ok = QInputDialog.getText(self, "Replace searchable text", "Replacement text:")
+        if not ok:
+            return
+        confirm = QMessageBox.warning(
+            self, "Review layout",
+            "This replaces searchable text using a white redaction area and a standard font. "
+            "It may change spacing and appearance. The source remains untouched; inspect the output.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel
+        )
+        if confirm != QMessageBox.StandardButton.Ok:
+            return
+        output = self.save_pdf("Save edited copy")
+        if output:
+            self.run_job(lambda: replace_text_with_style(source, output, old, new),
+                         lambda result: self.done("Edited copy created — inspect layout", result),
+                         "Replacing searchable text")
+
+    def create_form_field(self):
+        source = self.choose_pdf("Select PDF for a new form field")
+        if not source:
+            return
+        page, ok = QInputDialog.getInt(self, "Create form field", "Page number:", 1, 1, 100000)
+        if not ok:
+            return
+        name, ok = QInputDialog.getText(self, "Create form field", "Field name (unique):")
+        if not ok or not name.strip():
+            return
+        kind, ok = QInputDialog.getItem(
+            self, "Create form field", "Field type:",
+            ["text", "checkbox", "choice"], 0, False
+        )
+        if not ok:
+            return
+        coords, ok = QInputDialog.getText(
+            self, "Field position (PDF points)",
+            "Rectangle x0,y0,x1,y1 (example: 72,100,260,126):",
+            text="72,100,260,126"
+        )
+        if not ok:
+            return
+        try:
+            values = [float(part.strip()) for part in coords.split(",")]
+            if len(values) != 4:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid rectangle", "Enter four comma-separated numbers.")
+            return
+        output = self.save_pdf("Save fillable form PDF")
+        if output:
+            self.run_job(
+                lambda: SmartPDF.create_form_field(
+                    source, output, page, name, kind, *values, label=name
+                ),
+                lambda result: self.done("Form field added", result),
+                "Creating fillable form field"
+            )
+
+
+    def create_advanced_form_ui(self):
+        source = self.choose_pdf("Select PDF form background")
+        if not source:
+            return
+        template_path = QFileDialog.getOpenFileName(self, "Select Quillora form template", "", "JSON template (*.json)")[0]
+        if not template_path:
+            return
+        output = self.save_pdf("Save advanced fillable form")
+        if not output:
+            return
+        def build():
+            template = json.loads(Path(template_path).read_text(encoding="utf-8"))
+            return create_advanced_form(source, output, template)
+        self.run_job(build, lambda result: self.done("Advanced form created", result),
+                     "Building advanced PDF form")
+
+    def fill_advanced_form_ui(self):
+        source = self.choose_pdf("Select Quillora advanced form")
+        if not source:
+            return
+        values_path = QFileDialog.getOpenFileName(self, "Select form values JSON", "", "JSON values (*.json)")[0]
+        if not values_path:
+            return
+        output = self.save_pdf("Save validated and filled form")
+        if not output:
+            return
+        def fill():
+            values = json.loads(Path(values_path).read_text(encoding="utf-8"))
+            return fill_advanced_form(source, output, values)
+        def show(result):
+            report = result["validation"]
+            QMessageBox.information(
+                self, "Advanced form saved",
+                f"Validation: {'PASS' if report['valid'] else 'FAIL'}\n"
+                f"Rules applied: {report['rules_applied']}\n"
+                f"Calculations applied: {report['calculations_applied']}\n"
+                f"Output: {result['result']}\n\n"
+                "The form uses safe declarative rules; embedded PDF JavaScript is not executed."
+            )
+        self.run_job(fill, show, "Validating and filling form")
+
+    def fill_pdf_form(self):
+        source = self.choose_pdf("Select PDF form to fill")
+        if not source:
+            return
+        def choose_field(fields):
+            if not fields:
+                QMessageBox.information(self, "No form fields", "This PDF has no interactive AcroForm fields.")
+                return
+            labels = [f"Page {f['page']} · {f['name']} · {f['type']} · current: {f['value'][:40]}" for f in fields]
+            selected, ok = QInputDialog.getItem(self, "Fill PDF form", "Choose a field:", labels, 0, False)
+            if not ok:
+                return
+            field = fields[labels.index(selected)]
+            if field["type"].lower() == "checkbox":
+                value, accepted = QInputDialog.getItem(self, "Checkbox value", field["name"], ["Checked", "Unchecked"], 0, False)
+                value = value == "Checked"
+            elif field["type"].lower() in ("combo", "combobox", "list", "listbox"):
+                options = field["choices"]
+                if not options:
+                    QMessageBox.warning(self, "No choices", "This choice field has no available options.")
+                    return
+                value, accepted = QInputDialog.getItem(self, "Choose value", field["name"], options, 0, False)
+            else:
+                value, accepted = QInputDialog.getText(self, "Enter field value", field["name"], text=field["value"])
+            if not accepted:
+                return
+            output = self.save_pdf("Save filled form copy")
+            if output:
+                self.run_job(lambda: SmartPDF.fill_form_fields(source, output, {field["name"]: value}),
+                    lambda result: self.done("Form field updated", result), "Filling PDF form")
+        self.run_job(lambda: SmartPDF.list_form_fields(source), choose_field, "Inspecting form fields")
+
+    def certificate_sign_document(self):
+        source = self.choose_pdf("Select PDF to digitally sign")
+        if not source:
+            return
+        pfx = QFileDialog.getOpenFileName(self, "Select signing certificate", "", "PKCS#12 certificate (*.pfx *.p12)")[0]
+        if not pfx:
+            return
+        password, accepted = QInputDialog.getText(self, "Certificate password", "PFX/P12 password:", QLineEdit.EchoMode.Password)
+        if not accepted:
+            return
+        output = self.save_pdf("Save digitally signed PDF")
+        if output:
+            self.run_job(lambda: certificate_sign_pdf(source, output, pfx, password),
+                         lambda result: self.done("Certificate signature created", result),
+                         "Signing PDF with certificate")
+
+    def verify_document_signatures(self):
+        source = self.choose_pdf("Select PDF to verify")
+        if not source:
+            return
+        roots = QFileDialog.getOpenFileNames(self, "Optional trusted CA certificates", "", "Certificates (*.pem *.der *.crt *.cer)")[0]
+        def show(report):
+            lines = [f"File: {report['file']}", f"Signatures: {report['signature_count']}", report["note"], ""]
+            for item in report["signatures"]:
+                lines.extend([f"{item['field_name']}:",
+                    f"  Integrity: {'PASS' if item['intact'] else 'FAIL'}",
+                    f"  Cryptographic validity: {'PASS' if item['cryptographically_valid'] else 'FAIL'}",
+                    f"  Certificate trusted: {'YES' if item['trusted'] else 'NOT ESTABLISHED'}",
+                    f"  Details: {item['summary']}", ""])
+            if not report["signatures"]:
+                lines.append("No embedded digital signatures were found.")
+            QMessageBox.information(self, "Signature verification", "\n".join(lines)[:12000])
+        self.run_job(lambda: verify_signatures(source, roots), show, "Verifying PDF signatures")
+
+    def convert_pdfa(self):
+        source = self.choose_pdf("Select PDF to convert to PDF/A")
+        if not source:
+            return
+        icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
+        if icc:
+            use_default = QMessageBox.question(
+                self, "PDF/A colour profile",
+                "Use Quillora's bundled sRGB ICC profile?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            ) == QMessageBox.StandardButton.Yes
+            if not use_default:
+                icc = QFileDialog.getOpenFileName(
+                    self, "Select RGB ICC colour profile", "",
+                    "ICC profiles (*.icc *.icm)"
+                )[0]
+        else:
+            icc = QFileDialog.getOpenFileName(
+                self, "Select RGB ICC colour profile", "",
+                "ICC profiles (*.icc *.icm)"
+            )[0]
+        if not icc:
+            return
+        profile, accepted = QInputDialog.getItem(
+            self, "PDF/A conversion", "Target profile:", ["2b", "1b", "3b"], 0, False
+        )
+        if not accepted:
+            return
+        output = self.save_pdf("Save PDF/A copy")
+        if output:
+            def show(result):
+                QMessageBox.information(
+                    self, "PDF/A conversion",
+                    f"Created: {result['path']}\nTarget: {result['profile']}\n\n"
+                    "Conversion is not proof of conformance. Run the bundled PDF/A validator "
+                    "and review any reported failures."
+                )
+            self.run_job(
+                lambda: convert_to_pdfa(source, output, icc, profile), show,
+                "Converting PDF to archival format"
+            )
+
+    def remediate_pdfua_metadata_ui(self):
+        source = self.choose_pdf("Select PDF for metadata remediation")
+        if not source:
+            return
+        title, accepted = QInputDialog.getText(self, "Accessibility metadata", "Meaningful document title:")
+        if not accepted or not title.strip():
+            return
+        language, accepted = QInputDialog.getText(self, "Accessibility metadata", "Primary language (BCP 47, e.g. en-US or sw-KE):")
+        if not accepted or not language.strip():
+            return
+        output = self.save_pdf("Save metadata-remediated PDF")
+        if not output:
+            return
+        def show(result):
+            QMessageBox.information(
+                self, "Metadata updated",
+                f"Output: {result['path']}\nTitle: {result['title']}\nLanguage: {result['language']}\n\n"
+                "This only fixes document title and language metadata. It does not create semantic tags or prove PDF/UA conformance. "
+                "Run accessibility preflight and complete the remaining checklist."
+            )
+        self.run_job(lambda: remediate_pdfua_metadata(source, output, title, language),
+                     show, "Remediating PDF accessibility metadata")
+
+    def pdfua_preflight(self):
+        source = self.choose_pdf("Select PDF for accessibility preflight")
+        if not source:
+            return
+        def show(report):
+            lines = [f"File: {report['file']}", "Automated compliance claim: NO"]
+            if report.get("structure_tags"):
+                counts = ", ".join(
+                    f"{tag}: {count}" for tag, count in sorted(report["structure_tags"].items())
+                )
+                lines.append("Semantic structure tags: " + counts)
+            else:
+                lines.append("Semantic structure tags: none detected")
+            lines.extend(["", report["note"], ""])
+            for item in report["findings"]:
+                lines.append(f"[{item['severity'].upper()}] {item['issue']}")
+                lines.append("  Action: " + item["action"])
+            if not report["findings"]:
+                lines.append("No basic preflight issues were detected. Semantic tagging and reading order still need human review.")
+            QMessageBox.information(self, "PDF/UA accessibility preflight", "\n".join(lines)[:12000])
+        self.run_job(lambda: accessibility_preflight(source), show, "Checking PDF accessibility")
+
+    def replace_pdf_image(self):
+        source = self.choose_pdf("Select PDF containing image to replace")
+        if not source:
+            return
+        try:
+            placements = list_image_placements(source)
+        except Exception as exc:
+            QMessageBox.critical(self, "Image inspection failed", str(exc))
+            return
+        if not placements:
+            QMessageBox.information(self, "No images", "No visible embedded image placements were found.")
+            return
+        labels = [
+            f"Page {item['page']} · Placement {item['placement']} · "
+            f"{item['width']}×{item['height']} px · {item['bbox']}"
+            for item in placements
+        ]
+        selected, accepted = QInputDialog.getItem(
+            self, "Select image placement", "Image occurrence to replace:", labels, 0, False
+        )
+        if not accepted:
+            return
+        replacement = QFileDialog.getOpenFileName(
+            self, "Select replacement image", "",
+            "Images (*.png *.jpg *.jpeg *.tif *.tiff *.bmp)"
+        )[0]
+        if not replacement:
+            return
+        item = placements[labels.index(selected)]
+        output = self.save_pdf("Save image-edited PDF")
+        if output:
+            self.run_job(
+                lambda: replace_image_placement(
+                    source, output, item["page"] - 1, item["placement"] - 1, replacement
+                ),
+                lambda result: self.done("Image placement replaced", result),
+                "Replacing image placement"
+            )
 
     def add_watermark(self):
         source = self.choose_pdf("Select PDF to watermark")
@@ -755,6 +1515,137 @@ class MainWindow(QMainWindow):
             lines = [f"{key}: {value}" for key, value in metadata.items() if value]
             QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
         self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
+
+    def create_pdfua_from_office(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, "Select accessible Word document", "",
+            "Writer documents (*.docx *.doc *.odt *.rtf)"
+        )
+        if not source:
+            return
+        if not libreoffice_status():
+            QMessageBox.information(
+                self, "LibreOffice required",
+                "Install LibreOffice and ensure soffice.exe is available on PATH."
+            )
+            return
+        QMessageBox.information(
+            self, "Prepare the source document",
+            "Use real heading styles, set the document language, provide meaningful image "
+            "alternative text, and check table headers and reading order in Word/Writer. "
+            "This export requests tagged PDF/UA; it cannot infer missing semantics."
+        )
+        output, _ = QFileDialog.getSaveFileName(
+            self, "Save tagged PDF candidate", str(Path(source).with_suffix(".pdf")), "PDF (*.pdf)"
+        )
+        if output:
+            if not output.lower().endswith(".pdf"):
+                output += ".pdf"
+            self.run_job(
+                lambda: office_to_pdfua(source, output),
+                lambda result: self.done("Tagged PDF/UA candidate exported", result),
+                "Creating tagged PDF/UA"
+            )
+
+    def export_pdf_to_docx(self):
+        source = self.choose_pdf("Select PDF to export to Word")
+        if not source:
+            return
+        output, _ = QFileDialog.getSaveFileName(
+            self, "Save editable Word document",
+            str(Path(source).with_suffix(".docx")), "Word document (*.docx)"
+        )
+        if output:
+            if not output.lower().endswith(".docx"):
+                output += ".docx"
+            self.run_job(
+                lambda: pdf_to_docx(source, output),
+                lambda result: self.done("Editable DOCX created", result),
+                "Exporting PDF to Word"
+            )
+
+    def convert_office_to_pdf(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, "Select Office document", "",
+            "Office documents (*.docx *.doc *.odt *.rtf *.pptx *.ppt *.xlsx *.xls *.ods)"
+        )
+        if not source:
+            return
+        if not libreoffice_status():
+            QMessageBox.information(
+                self, "LibreOffice required",
+                "Install LibreOffice and ensure soffice.exe is available on PATH. "
+                "Quillora will then convert Office files locally."
+            )
+            return
+        output, _ = QFileDialog.getSaveFileName(
+            self, "Save PDF", str(Path(source).with_suffix(".pdf")), "PDF (*.pdf)"
+        )
+        if output:
+            if not output.lower().endswith(".pdf"):
+                output += ".pdf"
+            self.run_job(
+                lambda: office_to_pdf(source, output),
+                lambda result: self.done("Office document converted", result),
+                "Converting Office document"
+            )
+
+    def highlight_pdf_area(self):
+        source = self.choose_pdf("Select PDF to annotate")
+        if not source:
+            return
+        page, ok = QInputDialog.getInt(self, "Highlight area", "Page number (1-based):", 1, 1, 100000)
+        if not ok:
+            return
+        coords, ok = QInputDialog.getText(
+            self, "Highlight area", "Rectangle as x0,y0,x1,y1 in PDF points:"
+        )
+        if not ok:
+            return
+        try:
+            rect = tuple(float(value.strip()) for value in coords.split(","))
+            if len(rect) != 4:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid rectangle", "Enter four comma-separated numbers, e.g. 72,100,240,130.")
+            return
+        output = self.save_pdf("Save highlighted PDF")
+        if output:
+            self.run_job(
+                lambda: add_highlight(source, output, page - 1, rect),
+                lambda result: self.done("Highlight added", {"path": str(result)}),
+                "Adding highlight"
+            )
+
+    def add_pdf_note(self):
+        source = self.choose_pdf("Select PDF to annotate")
+        if not source:
+            return
+        page, ok = QInputDialog.getInt(self, "Add note", "Page number (1-based):", 1, 1, 100000)
+        if not ok:
+            return
+        coords, ok = QInputDialog.getText(
+            self, "Add note", "Position as x,y in PDF points:"
+        )
+        if not ok:
+            return
+        try:
+            point = tuple(float(value.strip()) for value in coords.split(","))
+            if len(point) != 2:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid position", "Enter two comma-separated numbers, e.g. 72,100.")
+            return
+        note, ok = QInputDialog.getMultiLineText(self, "Add note", "Reviewer note:")
+        if not ok or not note.strip():
+            return
+        output = self.save_pdf("Save annotated PDF")
+        if output:
+            self.run_job(
+                lambda: add_note(source, output, page - 1, point, note),
+                lambda result: self.done("Note added", {"path": str(result)}),
+                "Adding note"
+            )
 
     def refresh_recent(self):
         if not hasattr(self, "recent"):

@@ -1,18 +1,26 @@
-"""SQLite persistence with short-lived connections and WAL concurrency."""
+"""Ephemeral compatibility storage; Quillora does not persist document history.
+
+Older releases stored document names, absolute paths and processing history in
+SQLite. Startup securely deletes those application-owned tables as far as
+SQLite's secure-delete and VACUUM mechanisms allow, then removes the database,
+WAL and shared-memory files. Compatibility connection APIs use in-memory
+SQLite only.
+"""
 from contextlib import contextmanager
 import sqlite3
+from pathlib import Path
 
 from core.config import DATABASE_PATH
 
 
 @contextmanager
 def get_connection():
-    connection = sqlite3.connect(str(DATABASE_PATH), timeout=20)
+    """Provide a per-call in-memory connection for legacy callers."""
+    connection = sqlite3.connect(":memory:", timeout=5)
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 20000")
-        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA secure_delete = ON")
         yield connection
         connection.commit()
     except Exception:
@@ -23,64 +31,58 @@ def get_connection():
 
 
 def initialize_database():
-    with get_connection() as connection:
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS documents (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                filename TEXT NOT NULL,
-                filepath TEXT NOT NULL,
-                action TEXT NOT NULL DEFAULT 'opened',
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT
-            )
-        """)
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS processing_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                operation TEXT NOT NULL,
-                source TEXT,
-                destination TEXT,
-                status TEXT DEFAULT 'completed',
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_documents_created ON documents(id DESC)")
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_history_created ON processing_history(id DESC)")
+    """Purge any persistent database created by earlier Quillora versions."""
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if DATABASE_PATH.is_symlink():
+        raise RuntimeError("Refusing to follow a symbolic-link document database.")
+    if DATABASE_PATH.exists():
+        connection = sqlite3.connect(str(DATABASE_PATH), timeout=20)
+        try:
+            connection.execute("PRAGMA secure_delete = ON")
+            connection.execute("PRAGMA foreign_keys = OFF")
+            journal_mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+            if journal_mode == "wal":
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            objects = connection.execute(
+                "SELECT type, name FROM sqlite_master "
+                "WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+            for object_type, name in objects:
+                escaped = str(name).replace('"', '""')
+                keyword = "TABLE" if object_type == "table" else "VIEW"
+                connection.execute(f'DROP {keyword} IF EXISTS "{escaped}"')
+            connection.commit()
+            connection.execute("VACUUM")
+            connection.commit()
+            if journal_mode == "wal":
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            connection.close()
+    for suffix in ("", "-wal", "-shm"):
+        candidate = Path(str(DATABASE_PATH) + suffix)
+        try:
+            candidate.unlink(missing_ok=True)
+        except OSError:
+            # Leave an explicit diagnostic failure for a locked database rather
+            # than silently claiming that the legacy store was removed.
+            raise
 
 
 def record_document(filename, filepath, action="opened"):
-    with get_connection() as connection:
-        connection.execute(
-            "INSERT INTO documents(filename, filepath, action) VALUES (?, ?, ?)",
-            (str(filename), str(filepath), str(action))
-        )
+    """Compatibility no-op: document names and paths are never persisted."""
+    return None
 
 
 def get_recent_documents(limit=20):
-    limit = max(1, min(int(limit), 500))
-    with get_connection() as connection:
-        return connection.execute(
-            "SELECT * FROM documents ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+    """Compatibility API: recent-document history is intentionally disabled."""
+    return []
 
 
 def record_operation(operation, source=None, destination=None, status="completed"):
-    with get_connection() as connection:
-        connection.execute(
-            """INSERT INTO processing_history
-               (operation, source, destination, status) VALUES (?, ?, ?, ?)""",
-            (str(operation), str(source or ""), str(destination or ""), str(status))
-        )
+    """Compatibility no-op: processing history is never persisted."""
+    return None
 
 
 def get_recent_operations(limit=50):
-    limit = max(1, min(int(limit), 1000))
-    with get_connection() as connection:
-        return connection.execute(
-            "SELECT * FROM processing_history ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+    """Compatibility API: processing history is intentionally disabled."""
+    return []

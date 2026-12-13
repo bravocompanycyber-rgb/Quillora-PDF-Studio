@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test-and-build:
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -43,11 +43,24 @@ jobs:
         run: python -m pytest tests -v --cov=core --cov-report=term-missing
       - name: Compile Python sources
         run: python -m compileall -q main.py core ui tests
-      - name: Build Windows application
+      - name: Prepare self-contained Windows toolchain
+        if: matrix.python-version == '3.12'
+        shell: pwsh
+        run: ./scripts/prepare_portable_tools.ps1
+      - name: Build self-contained Windows application
+        if: matrix.python-version == '3.12'
         run: python -m PyInstaller --clean --noconfirm Quillora.spec
-      - name: Upload packaged build
+      - name: Smoke test portable application without Python or system tools on PATH
+        if: matrix.python-version == '3.12'
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+          & "dist\Quillora PDF Studio\Quillora PDF Studio.exe" --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Portable application self-test failed." }
+      - name: Upload self-contained Windows build
+        if: matrix.python-version == '3.12'
         uses: actions/upload-artifact@v4
         with:
-          name: Quillora-PDF-Studio-Python-${{ matrix.python-version }}
+          name: Quillora-PDF-Studio-Portable-Windows-x64
           path: dist/Quillora PDF Studio/
           if-no-files-found: error

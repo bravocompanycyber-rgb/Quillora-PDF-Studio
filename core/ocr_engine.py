@@ -9,11 +9,15 @@ import pytesseract
 from PIL import Image
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+from core.bundled_tools import bundled_executable
 
 
 class OCREngine:
     @staticmethod
     def check_tesseract():
+        bundled = bundled_executable('tesseract', 'tesseract.exe')
+        if bundled:
+            pytesseract.pytesseract.tesseract_cmd = bundled
         try:
             pytesseract.get_tesseract_version()
             return True

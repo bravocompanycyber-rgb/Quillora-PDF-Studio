@@ -1,13 +1,14 @@
 """Reusable Qt background-job infrastructure for responsive UI operations."""
 from __future__ import annotations
 
-import logging
 import traceback
 from typing import Any, Callable
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
 
-logger = logging.getLogger(__name__)
+from core.logger import get_logger
+
+logger = get_logger("quillora.workers")
 
 
 class TaskSignals(QObject):

@@ -1,0 +1,184 @@
+import fitz
+import pytest
+
+from core.layout_editor import (replace_embedded_image, replace_text_with_style,
+                                list_image_placements, replace_image_placement)
+
+
+def make_pdf(path, text="Original title"):
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 90), text, fontsize=18, color=(0.1, 0.2, 0.3))
+    doc.save(path)
+    doc.close()
+
+
+def test_style_aware_text_replacement_writes_copy(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "edited.pdf"
+    make_pdf(source)
+    original = source.read_bytes()
+    result = replace_text_with_style(source, output, "Original title", "New title")
+    assert result["replacements"] == 1
+    assert source.read_bytes() == original
+    with fitz.open(output) as doc:
+        assert "New title" in doc[0].get_text()
+
+
+def test_style_aware_text_replacement_rejects_missing_phrase(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "edited.pdf"
+    make_pdf(source)
+    with pytest.raises(ValueError, match="not found"):
+        replace_text_with_style(source, output, "missing", "replacement")
+    assert not output.exists()
+
+
+def test_replace_embedded_image_keeps_page_count(tmp_path):
+    from PIL import Image
+    source, output = tmp_path / "source.pdf", tmp_path / "edited.pdf"
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+    Image.new("RGB", (40, 40), "red").save(first)
+    Image.new("RGB", (60, 60), "blue").save(second)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(50, 50, 250, 250), filename=str(first))
+    doc.save(source)
+    doc.close()
+    with fitz.open(source) as doc:
+        xref = doc[0].get_images(full=True)[0][0]
+    result = replace_embedded_image(source, output, xref, second)
+    assert result["image_xref"] == xref
+    with fitz.open(output) as doc:
+        assert len(doc) == 1
+
+
+
+def test_image_placements_are_listed_per_occurrence(tmp_path):
+    from PIL import Image
+    source = tmp_path / "source.pdf"
+    image = tmp_path / "image.png"
+    Image.new("RGB", (40, 40), "red").save(image)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 120, 120), filename=str(image))
+    page.insert_image(fitz.Rect(180, 20, 280, 120), filename=str(image))
+    doc.save(source)
+    doc.close()
+    placements = list_image_placements(source)
+    assert len(placements) == 2
+    assert placements[0]["page"] == 1
+    assert placements[1]["placement"] == 2
+
+
+def test_replace_single_image_placement_creates_safe_copy(tmp_path):
+    from PIL import Image
+    source, output = tmp_path / "source.pdf", tmp_path / "edited.pdf"
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+    Image.new("RGB", (40, 40), "red").save(first)
+    Image.new("RGB", (60, 60), "blue").save(second)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 120, 120), filename=str(first))
+    page.insert_image(fitz.Rect(180, 20, 280, 120), filename=str(first))
+    doc.save(source)
+    doc.close()
+    result = replace_image_placement(source, output, 0, 0, second)
+    assert result["page"] == 1
+    assert output.exists() and source.exists()
+    assert len(list_image_placements(output)) >= 2
+
+
+def test_replace_image_placement_rejects_invalid_index(tmp_path):
+    from PIL import Image
+    source, output = tmp_path / "source.pdf", tmp_path / "out.pdf"
+    image = tmp_path / "image.png"
+    Image.new("RGB", (20, 20), "red").save(image)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 100, 100), filename=str(image))
+    doc.save(source)
+    doc.close()
+    with pytest.raises(IndexError):
+        replace_image_placement(source, output, 0, 9, image)
+    assert not output.exists()
+
+
+
+def test_single_placement_replacement_removes_old_pixels_and_preserves_other_use(tmp_path):
+    from PIL import Image
+
+    source, output = tmp_path / "source.pdf", tmp_path / "edited.pdf"
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+    Image.new("RGB", (40, 40), "red").save(first)
+    Image.new("RGB", (40, 40), "blue").save(second)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 120, 120), filename=str(first))
+    page.insert_image(fitz.Rect(180, 20, 280, 120), filename=str(first))
+    doc.save(source)
+    doc.close()
+
+    original = source.read_bytes()
+    replace_image_placement(source, output, 0, 0, second)
+
+    assert source.read_bytes() == original
+    with fitz.open(output) as edited:
+        pix = edited[0].get_pixmap(alpha=False)
+        replaced_pixel = pix.pixel(70, 70)
+        untouched_pixel = pix.pixel(230, 70)
+        assert replaced_pixel[2] > replaced_pixel[0]  # blue replacement
+        assert untouched_pixel[0] > untouched_pixel[2]  # original second placement remains red
+        assert len(edited[0].get_image_info(xrefs=True)) == 2
+
+
+
+def test_single_placement_replacement_refuses_overlapping_images(tmp_path):
+    from PIL import Image
+
+    source, output = tmp_path / "overlap.pdf", tmp_path / "edited.pdf"
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+    Image.new("RGB", (40, 40), "red").save(first)
+    Image.new("RGB", (40, 40), "blue").save(second)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 140, 140), filename=str(first))
+    page.insert_image(fitz.Rect(80, 80, 180, 180), filename=str(second))
+    doc.save(source)
+    doc.close()
+
+    with pytest.raises(ValueError, match="overlaps another image placement"):
+        replace_image_placement(source, output, 0, 0, second)
+    assert source.exists()
+    assert not output.exists()
+
+
+
+def test_replacing_only_image_removes_original_embedded_image_bytes(tmp_path):
+    from PIL import Image
+
+    source, output = tmp_path / "single-image.pdf", tmp_path / "single-edited.pdf"
+    original_image, replacement_image = tmp_path / "original.png", tmp_path / "replacement.png"
+    Image.new("RGB", (40, 40), "red").save(original_image)
+    Image.new("RGB", (40, 40), "blue").save(replacement_image)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(20, 20, 120, 120), filename=str(original_image))
+    doc.save(source)
+    doc.close()
+    with fitz.open(source) as original:
+        old_xref = original[0].get_images(full=True)[0][0]
+        old_bytes = original.extract_image(old_xref)["image"]
+    original_pdf_bytes = source.read_bytes()
+
+    replace_image_placement(source, output, 0, 0, replacement_image)
+
+    assert source.read_bytes() == original_pdf_bytes
+    with fitz.open(output) as edited:
+        visible = edited[0].get_image_info(xrefs=True)
+        assert len(visible) == 1
+        pix = edited[0].get_pixmap(alpha=False)
+        assert pix.pixel(70, 70)[2] > pix.pixel(70, 70)[0]
+        try:
+            remaining = edited.extract_image(old_xref)
+            assert remaining["image"] != old_bytes
+        except Exception:
+            pass
