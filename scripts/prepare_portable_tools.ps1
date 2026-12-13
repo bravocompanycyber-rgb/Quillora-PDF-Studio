@@ -9,7 +9,6 @@ New-Item -ItemType Directory -Force -Path $vendor | Out-Null
 choco install tesseract --version=5.5.3.20260724 -y --no-progress
 choco install ghostscript --version=10.7.1 -y --no-progress
 choco install libreoffice-fresh --version=26.2.3 -y --no-progress
-choco install temurin21jre --version=21.0.12.1 -y --no-progress
 
 $tesseractSource = Join-Path $env:ProgramFiles "Tesseract-OCR"
 if (!(Test-Path (Join-Path $tesseractSource "tesseract.exe"))) {
@@ -33,13 +32,21 @@ if (!(Test-Path (Join-Path $officeSource "program\soffice.exe"))) {
 }
 Copy-Item $officeSource (Join-Path $vendor "libreoffice") -Recurse -Force
 
-$jreRoot = Join-Path $env:ProgramFiles "Eclipse Adoptium"
-$jreInstall = Get-ChildItem $jreRoot -Directory | Where-Object { $_.Name -match "^jre-21" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (!$jreInstall) { throw "Temurin 21 JRE installation was not found." }
-Copy-Item $jreInstall.FullName (Join-Path $vendor "java") -Recurse -Force
+# Download the portable Temurin JRE directly instead of relying on a
+# Chocolatey package/version pin that can disappear from the community feed.
+$javaZip = Join-Path $env:RUNNER_TEMP "temurin-21-jre.zip"
+$javaExtract = Join-Path $env:RUNNER_TEMP "temurin-21-jre"
+$javaTarget = Join-Path $vendor "java"
+Invoke-WebRequest -Uri "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse" -OutFile $javaZip
+Expand-Archive -Path $javaZip -DestinationPath $javaExtract -Force
+$jreRoot = Get-ChildItem $javaExtract -Directory | Select-Object -First 1
+if (!$jreRoot -or !(Test-Path (Join-Path $jreRoot.FullName "bin\java.exe"))) {
+    throw "The downloaded Temurin 21 JRE archive did not contain bin\java.exe."
+}
+Copy-Item $jreRoot.FullName $javaTarget -Recurse -Force
 
 $javaBin = Join-Path $vendor "java\bin"
-$env:JAVA_HOME = Join-Path $vendor "java"
+$env:JAVA_HOME = $javaTarget
 $env:PATH = "$javaBin;$env:PATH"
 
 # Install veraPDF unattended into the vendor folder, selecting the CLI only.
