@@ -1,7 +1,7 @@
 import pymupdf as fitz
 import pytest
 
-from core.form_builder import create_advanced_form, read_form_rules, validate_advanced_form
+from core.form_builder import create_advanced_form, read_form_rules, validate_advanced_form, fill_advanced_form
 
 
 def make_pdf(path):
@@ -136,3 +136,48 @@ def test_advanced_form_builder_creates_radio_button_group(tmp_path):
         assert len(widgets) == 2
         assert all(w.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON for w in widgets)
         assert any(w.field_value is True or w.field_value == "Online" for w in widgets)
+
+
+def test_advanced_form_can_fill_and_verify_radio_group(tmp_path):
+    source, form, output = (
+        tmp_path / "source.pdf", tmp_path / "form.pdf", tmp_path / "filled.pdf"
+    )
+    make_pdf(source)
+    template_data = {
+        "fields": [{
+            "name": "study_mode", "type": "radio", "page": 1,
+            "default": "Campus",
+            "options": [
+                {"value": "Campus", "rect": [40, 40, 60, 60]},
+                {"value": "Online", "rect": [80, 40, 100, 60]},
+            ],
+        }],
+        "rules": [{"field": "study_mode", "required": True, "choices": ["Campus", "Online"]}],
+    }
+    create_advanced_form(source, form, template_data)
+    result = fill_advanced_form(form, output, {"study_mode": "Online"})
+    assert result["validation"]["valid"] is True
+    with fitz.open(output) as doc:
+        radio_widgets = [w for w in doc[0].widgets() if w.field_name == "study_mode"]
+        assert len(radio_widgets) == 2
+        assert any(str(w.field_value) == "Online" for w in radio_widgets)
+
+
+def test_advanced_form_rejects_invalid_radio_option(tmp_path):
+    source, form, output = (
+        tmp_path / "source.pdf", tmp_path / "form.pdf", tmp_path / "filled.pdf"
+    )
+    make_pdf(source)
+    create_advanced_form(source, form, {
+        "fields": [{
+            "name": "study_mode", "type": "radio", "page": 1,
+            "options": [
+                {"value": "Campus", "rect": [40, 40, 60, 60]},
+                {"value": "Online", "rect": [80, 40, 100, 60]},
+            ],
+        }]
+    })
+    with pytest.raises(ValueError, match="not an allowed radio option"):
+        from core.smart_tools import SmartPDF
+        SmartPDF.fill_form_fields(form, output, {"study_mode": "Hybrid"})
+    assert not output.exists()
