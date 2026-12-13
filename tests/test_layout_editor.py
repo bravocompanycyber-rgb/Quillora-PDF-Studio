@@ -1,4 +1,4 @@
-import fitz
+import pymupdf as fitz
 import pytest
 
 from core.layout_editor import (replace_embedded_image, replace_text_with_style,
