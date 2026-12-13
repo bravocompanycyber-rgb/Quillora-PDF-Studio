@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-import fitz
+import pymupdf as fitz
 
 from core.form_rules import calculate_form_values, validate_form_values
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
@@ -38,8 +38,10 @@ def create_advanced_form(source, output, template):
         raise ValueError("Every form field needs a unique, non-empty name.")
     widget_types = {
         "text": fitz.PDF_WIDGET_TYPE_TEXT,
+        "multiline": fitz.PDF_WIDGET_TYPE_TEXT,
         "checkbox": fitz.PDF_WIDGET_TYPE_CHECKBOX,
         "choice": fitz.PDF_WIDGET_TYPE_COMBOBOX,
+        "listbox": fitz.PDF_WIDGET_TYPE_LISTBOX,
     }
     with fitz.open(source) as doc:
         if doc.needs_pass:
@@ -63,10 +65,19 @@ def create_advanced_form(source, output, template):
             widget.field_type = widget_types[kind]
             widget.rect = rect
             widget.field_label = str(item.get("label") or item["name"])[:200]
-            if kind == "choice":
+            flags = 0
+            if item.get("required"):
+                flags |= fitz.PDF_FIELD_IS_REQUIRED
+            if item.get("read_only"):
+                flags |= fitz.PDF_FIELD_IS_READ_ONLY
+            if kind == "multiline":
+                flags |= fitz.PDF_TX_FIELD_IS_MULTILINE
+            if kind == "choice" and item.get("editable"):
+                flags |= fitz.PDF_CH_FIELD_IS_EDIT
+            if kind in {"choice", "listbox"}:
                 choices = [str(value) for value in item.get("choices", [])]
-                if not choices or len(choices) > 100:
-                    raise ValueError(f"Choice field {item['name']} needs 1–100 options.")
+                if len(choices) < 2 or len(choices) > 100 or len(set(choices)) != len(choices):
+                    raise ValueError(f"{kind.title()} field {item['name']} needs 2–100 unique options.")
                 widget.choice_values = choices
                 widget.field_value = str(item.get("default", choices[0]))
                 if widget.field_value not in choices:
@@ -75,7 +86,13 @@ def create_advanced_form(source, output, template):
                 widget.field_value = "Off"
             else:
                 widget.field_value = str(item.get("default", ""))[:4000]
-                widget.text_fontsize = max(6, min(24, float(item.get("font_size", 10))))
+                widget.text_fontsize = max(0, min(24, float(item.get("font_size", 10))))
+                if item.get("max_length") is not None:
+                    maximum = int(item["max_length"])
+                    if not 1 <= maximum <= 4000:
+                        raise ValueError(f"Maximum length for {item['name']} must be 1–4,000.")
+                    widget.text_maxlen = maximum
+            widget.field_flags = flags
             page.add_widget(widget)
         rules_payload = json.dumps(
             {"version": 1, "rules": rules, "calculations": calculations},
