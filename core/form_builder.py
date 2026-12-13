@@ -42,6 +42,7 @@ def create_advanced_form(source, output, template):
         "checkbox": fitz.PDF_WIDGET_TYPE_CHECKBOX,
         "choice": fitz.PDF_WIDGET_TYPE_COMBOBOX,
         "listbox": fitz.PDF_WIDGET_TYPE_LISTBOX,
+        "radio": fitz.PDF_WIDGET_TYPE_RADIOBUTTON,
     }
     with fitz.open(source) as doc:
         if doc.needs_pass:
@@ -53,15 +54,52 @@ def create_advanced_form(source, output, template):
             page_number = int(item.get("page", 1))
             if not 1 <= page_number <= len(doc):
                 raise ValueError(f"Page number out of range for field {item['name']}.")
+            page = doc[page_number - 1]
+            widget_name = str(item["name"]).strip()
+            if kind == "radio":
+                options = item.get("options") or []
+                if not isinstance(options, list) or not 2 <= len(options) <= 20:
+                    raise ValueError(f"Radio group {widget_name} needs 2–20 options.")
+                values = [str(option.get("value", "")).strip() for option in options]
+                if any(not value for value in values) or len(set(values)) != len(values):
+                    raise ValueError(f"Radio group {widget_name} needs unique, non-empty option values.")
+                selected = str(item.get("default", values[0]))
+                if selected not in values:
+                    raise ValueError(f"Default value for radio group {widget_name} must match an option.")
+                group_widgets = []
+                for option, value in zip(options, values):
+                    rect_values = option.get("rect")
+                    if not isinstance(rect_values, list) or len(rect_values) != 4:
+                        raise ValueError(f"Radio option {value} needs a four-number rect.")
+                    option_rect = fitz.Rect(*[float(v) for v in rect_values])
+                    if option_rect.is_empty or not page.rect.contains(option_rect):
+                        raise ValueError(f"Radio option {value} must fit inside page {page_number}.")
+                    radio = fitz.Widget()
+                    radio.field_name = widget_name
+                    radio.field_type = widget_types[kind]
+                    radio.rect = option_rect
+                    radio.field_label = str(option.get("label") or value)[:200]
+                    radio.field_value = value
+                    page.add_widget(radio)
+                    group_widgets.append(radio)
+                # All radio widgets share one logical field. Set the group value
+                # after creation so the selected option is deterministic.
+                page = doc.reload_page(page)
+                for radio in page.widgets() or []:
+                    if radio.field_name == widget_name:
+                        radio.field_value = selected
+                        radio.update()
+                        break
+                continue
+
             rect_values = item.get("rect")
             if not isinstance(rect_values, list) or len(rect_values) != 4:
                 raise ValueError(f"Field {item['name']} needs a four-number rect.")
             rect = fitz.Rect(*[float(v) for v in rect_values])
-            page = doc[page_number - 1]
             if rect.is_empty or not page.rect.contains(rect):
                 raise ValueError(f"Field rectangle for {item['name']} must fit inside page {page_number}.")
             widget = fitz.Widget()
-            widget.field_name = str(item["name"]).strip()
+            widget.field_name = widget_name
             widget.field_type = widget_types[kind]
             widget.rect = rect
             widget.field_label = str(item.get("label") or item["name"])[:200]
