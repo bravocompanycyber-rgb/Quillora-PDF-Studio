@@ -26,7 +26,7 @@ The intended user experience is one Quillora installer. Users should not need to
 | veraPDF CLI | vendor/verapdf/bin/verapdf.bat (resolved recursively by setup) | PDF/A and PDF/UA validation | Installed and smoke-tested |
 | LibreOffice | vendor/libreoffice/program/soffice.exe | Office conversion and tagged PDF export | Downloaded/copied and smoke-tested |
 
-The actual veraPDF installer may choose a nested installation folder. The build script discovers the CLI recursively; core/bundled_tools.py currently expects vendor/verapdf/bin/verapdf.bat. Verify that the installed tree is normalized to this exact path or update discovery to use the recorded CLI path before release.
+The veraPDF installer may choose a nested installation folder. The build script and runtime resolver now search below vendor/verapdf for verapdf.bat, select the shallowest matching CLI and add its directory to the process-local PATH. The clean Windows build must still verify this against the actual installer output.
 
 ## Components not currently bundled as independent tools
 
