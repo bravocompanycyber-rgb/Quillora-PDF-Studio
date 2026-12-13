@@ -17,6 +17,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" -c "import sys; raise SystemExit(0 if sys.version_info[:2] in ((3,11),(3,12)) else 1)"
+  if errorlevel 1 (
+    echo [SETUP] Existing environment uses an unsupported Python version.
+    echo [SETUP] Rebuilding it with supported Python 3.12 or 3.11...
+    rmdir /s /q ".venv"
+  )
+)
+
 if not exist ".venv\Scripts\python.exe" (
     echo [SETUP] Creating isolated Python environment...
     py -3.12 -m venv .venv 2>nul
