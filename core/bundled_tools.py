@@ -27,6 +27,21 @@ def bundled_verapdf_cli() -> str | None:
     return str(matches[0]) if matches else None
 
 
+
+def bundled_fynepdf_cli() -> str | None:
+    """Find the standalone FynePDF PDF/A converter in the portable bundle."""
+    root = VENDOR_DIR / "fynepdf-pdfa"
+    if not root.is_dir() or root.is_symlink():
+        return None
+    preferred = root / "fynepdf-pdfa.exe"
+    if preferred.is_file() and not preferred.is_symlink():
+        return str(preferred)
+    matches = sorted(
+        (item for item in root.rglob("fynepdf-pdfa.exe") if item.is_file() and not item.is_symlink()),
+        key=lambda item: (len(item.parts), str(item).lower()),
+    )
+    return str(matches[0]) if matches else None
+
 def configure_bundled_tools() -> dict:
     """Put bundled tools on this process' PATH without changing system settings."""
 
@@ -38,6 +53,7 @@ def configure_bundled_tools() -> dict:
     libreoffice = bundled_executable("libreoffice", "program", "soffice.exe")
     java = bundled_executable("java", "bin", "java.exe")
     verapdf = bundled_verapdf_cli()
+    fynepdf = bundled_fynepdf_cli()
 
     directories = [
         VENDOR_DIR / "tesseract",
@@ -85,6 +101,7 @@ def configure_bundled_tools() -> dict:
             "libreoffice": libreoffice,
             "java": java,
             "verapdf": verapdf,
+            "fynepdf_pdfa": fynepdf,
         },
     }
 
