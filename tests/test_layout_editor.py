@@ -2,7 +2,8 @@ import pymupdf as fitz
 import pytest
 
 from core.layout_editor import (replace_embedded_image, replace_text_with_style,
-                                list_image_placements, replace_image_placement)
+                                list_image_placements, replace_image_placement,
+                                _requires_complex_shaping, _insert_replacement_text)
 
 
 def make_pdf(path, text="Original title"):
@@ -262,3 +263,27 @@ def test_image_placement_replacement_refuses_overlapping_vector_artwork(tmp_path
     with pytest.raises(ValueError, match="overlaps vector artwork"):
         replace_image_placement(source, output, 0, 0, image_path)
     assert not output.exists()
+
+
+
+def test_complex_script_detector_routes_arabic_and_devanagari_to_shaper():
+    assert _requires_complex_shaping("مرحبا بالعالم")
+    assert _requires_complex_shaping("नमस्ते दुनिया")
+    assert not _requires_complex_shaping("Hello world")
+
+
+def test_story_insertion_handles_complex_script_text(tmp_path):
+    output = tmp_path / "shaped.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=400, height=200)
+    result = _insert_replacement_text(
+        page, fitz.Rect(40, 40, 360, 150),
+        "مرحبا بالعالم — नमस्ते दुनिया", "helv", 18,
+        (0.1, 0.2, 0.3), rtl=True,
+    )
+    spare_height = result[0] if isinstance(result, tuple) else result
+    assert spare_height >= 0
+    doc.save(output)
+    doc.close()
+    with fitz.open(output) as check:
+        assert check[0].get_text("text").strip()
