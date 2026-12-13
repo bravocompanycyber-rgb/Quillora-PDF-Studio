@@ -22,21 +22,29 @@ def validate_form_values(values, rules):
         value = values.get(field, "")
         text = "" if value is None else str(value)
         label = str(rule.get("label") or field)
-        if rule.get("required") and not text.strip():
-            errors.append(f"{label} is required.")
-            continue
-        if not text:
-            continue
+        compiled = None
         if "pattern" in rule:
             pattern = str(rule["pattern"])
-            if len(pattern) > 256 or re.search(r"\\\\[1-9]|\\(\\?([=!<]|P=)|\\([^)]*[+*{][^)]*\\)[+*{]", pattern):
+            unsafe_pattern = (
+                len(pattern) > 256
+                or re.search(
+                    r"\\[1-9]|\(\?([=!<]|P=)|\([^)]*[+*{][^)]*\)[+*{]",
+                    pattern,
+                )
+            )
+            if unsafe_pattern:
                 raise ValueError(f"The validation pattern for '{field}' is too complex or unsafe.")
             try:
                 compiled = re.compile(pattern)
             except re.error as exc:
                 raise ValueError(f"The validation pattern for '{field}' is invalid.") from exc
-            if not compiled.fullmatch(text):
-                errors.append(f"{label} does not match the required format.")
+        if rule.get("required") and not text.strip():
+            errors.append(f"{label} is required.")
+            continue
+        if not text:
+            continue
+        if compiled is not None and not compiled.fullmatch(text):
+            errors.append(f"{label} does not match the required format.")
         if "min_length" in rule and len(text) < int(rule["min_length"]):
             errors.append(f"{label} must contain at least {int(rule['min_length'])} characters.")
         if "max_length" in rule and len(text) > int(rule["max_length"]):
