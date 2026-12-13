@@ -207,7 +207,7 @@ def inspect_structure_tree(source):
             return elements
         root = root_refs[0]
         kind, kids = doc.xref_get_key(root, "K")
-        pending = [(xref, None, 0) for xref in _refs(kids)]
+        pending = [(xref, None, 0) for xref in reversed(_refs(kids))]
         visited = set()
         while pending and len(elements) < 5000:
             xref, parent, depth = pending.pop()
