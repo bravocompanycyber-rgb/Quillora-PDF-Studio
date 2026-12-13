@@ -19,6 +19,7 @@ def test_bundled_tool_configuration_sets_process_local_paths(tmp_path, monkeypat
         "java/bin/java.exe",
         "java/bin/server/jvm.dll",
         "verapdf/bin/verapdf.bat",
+        "fynepdf-pdfa/fynepdf-pdfa.exe",
     ]
     for relative in files:
         path = vendor / relative
@@ -36,6 +37,7 @@ def test_bundled_tool_configuration_sets_process_local_paths(tmp_path, monkeypat
     assert result["tools"]["libreoffice"] == str(vendor / "libreoffice/program/soffice.exe")
     assert result["tools"]["java"] == str(vendor / "java/bin/java.exe")
     assert result["tools"]["verapdf"] == str(vendor / "verapdf/bin/verapdf.bat")
+    assert result["tools"]["fynepdf_pdfa"] == str(vendor / "fynepdf-pdfa/fynepdf-pdfa.exe")
     assert str(vendor / "tesseract") in os.environ["PATH"]
     assert os.environ["TESSDATA_PREFIX"] == str(vendor / "tesseract/tessdata")
     assert os.environ["JAVA_HOME"] == str(vendor / "java")
@@ -59,6 +61,7 @@ def test_bundled_tool_smoke_test_uses_temporary_profile_and_checks_english(tmp_p
         "tesseract/tesseract.exe", "tesseract/tessdata/eng.traineddata",
         "ghostscript/bin/gswin64c.exe", "libreoffice/program/soffice.exe",
         "java/bin/java.exe", "verapdf/bin/verapdf.bat",
+        "fynepdf-pdfa/fynepdf-pdfa.exe",
     ]
     for relative in required:
         path = vendor / relative
@@ -76,7 +79,7 @@ def test_bundled_tool_smoke_test_uses_temporary_profile_and_checks_english(tmp_p
     monkeypatch.setattr(subprocess, "run", fake_run)
     checks = bundled.smoke_test_bundled_tools()
 
-    assert len(checks) == 5
+    assert len(checks) == 6
     assert all(item["ok"] for item in checks)
     assert all("-Duser.home=" in item["env"]["JAVA_TOOL_OPTIONS"] for item in captured)
     assert all(not Path(item["env"]["USERPROFILE"]).exists() for item in captured)
