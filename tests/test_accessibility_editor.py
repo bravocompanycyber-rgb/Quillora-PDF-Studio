@@ -156,9 +156,17 @@ def test_table_cell_rejects_unknown_header_id(tmp_path):
 
 def test_duplicate_table_header_ids_are_rejected(tmp_path):
     source, output = tmp_path / "table.pdf", tmp_path / "out.pdf"
-    _, _, _, header = tagged_pdf(source)
+    root, _, _, header = tagged_pdf(source)
+    with fitz.open(source) as doc:
+        second_header = doc.get_new_xref()
+        doc.update_object(second_header, f"<< /Type /StructElem /S /TH /P {root} 0 R /K 4 >>")
+        kind, current = doc.xref_get_key(root, "K")
+        doc.xref_set_key(root, "K", current[:-1] + f" {second_header} 0 R]")
+        doc.save(tmp_path / "expanded.pdf", garbage=0)
+    (tmp_path / "expanded.pdf").replace(source)
     with pytest.raises(ValueError, match="unique"):
         edit_structure_tree(source, output, [
             {"action": "set_table_header_id", "xref": header, "identifier": "col-name"},
-            {"action": "set_table_header_id", "xref": header, "identifier": "col-name"},
+            {"action": "set_table_header_id", "xref": second_header, "identifier": "col-name"},
         ])
+    assert not output.exists()
