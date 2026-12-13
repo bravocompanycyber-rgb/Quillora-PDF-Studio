@@ -28,7 +28,6 @@ def test_frozen_build_checks_only_bundled_resources(monkeypatch):
         "vendor/ghostscript/bin/gswin64c.exe", "vendor/ghostscript/iccprofiles/default_rgb.icc",
         "vendor/libreoffice/program/soffice.exe",
         "vendor/java/bin/java.exe",
-        "vendor/verapdf/bin/verapdf.bat",
     )
     assert diagnostics._application_root() == Path("/bundle")
 
@@ -38,3 +37,15 @@ def test_source_build_checks_developer_entry_files(monkeypatch):
     assert diagnostics._required_application_files() == (
         "main.py", "requirements.txt", "start.bat", "assets/logo.ico"
     )
+
+
+
+def test_bundled_verapdf_cli_is_discovered_in_nested_installation(tmp_path, monkeypatch):
+    from core import bundled_tools
+    root = tmp_path / "vendor"
+    nested = root / "verapdf" / "app" / "bin"
+    nested.mkdir(parents=True)
+    launcher = nested / "verapdf.bat"
+    launcher.write_text("@echo off")
+    monkeypatch.setattr(bundled_tools, "VENDOR_DIR", root)
+    assert Path(bundled_tools.bundled_verapdf_cli()) == launcher
