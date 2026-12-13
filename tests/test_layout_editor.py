@@ -195,7 +195,7 @@ def test_text_replacement_preserves_flat_coloured_background(tmp_path):
     replace_text_with_style(source, output, "Original title", "New title")
     with fitz.open(output) as edited:
         pix = edited[0].get_pixmap(clip=fitz.Rect(62, 62, 68, 68), alpha=False)
-        assert tuple(pix.samples[:3]) == tuple(round(channel * 255) for channel in (0.12, 0.28, 0.48))
+        assert tuple(pix.samples[:3]) == tuple(int(channel * 255) for channel in (0.12, 0.28, 0.48))
 
 
 def test_text_replacement_refuses_nonuniform_artwork_background(tmp_path):
