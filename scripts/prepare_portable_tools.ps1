@@ -55,7 +55,13 @@ $veraExtract = Join-Path $env:RUNNER_TEMP "verapdf-installer"
 Invoke-WebRequest -Uri "https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.2-installer.zip" -OutFile $veraZip
 Expand-Archive -Path $veraZip -DestinationPath $veraExtract -Force
 $installer = Get-ChildItem $veraExtract -Recurse -File | Where-Object {
-    $_.Name -match '(?i)^(vera|verapdf)-install\.bat
+    $_.Name -match '^(vera|verapdf)-install\.bat$'
+} | Select-Object -First 1
+$installerJar = $null
+if (!$installer) {
+    $installerJar = Get-ChildItem $veraExtract -Recurse -File -Filter "verapdf-izpack-installer-*.jar" | Select-Object -First 1
+    if (!$installerJar) { throw "veraPDF installer batch file and installer JAR were not found in the downloaded package." }
+}
 
 $veraTarget = Join-Path $vendor "verapdf"
 $escapedTarget = [System.Security.SecurityElement]::Escape($veraTarget)
