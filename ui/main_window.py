@@ -348,6 +348,7 @@ class MainWindow(QMainWindow):
             ("fa6s.highlighter", "Highlight area", "Add a review highlight to a page region.", self.highlight_pdf_area),
             ("fa6s.note-sticky", "Add note", "Attach a reviewer note to a page.", self.add_pdf_note),
             ("fa6s.pen-to-square", "Replace text", "Retain approximate original text style; inspect edited layout.", self.replace_pdf_text),
+            ("fa6s.font", "Inspect PDF fonts", "Show exact font names, embedded status, missing fonts and local fallback suggestions.", self.inspect_pdf_fonts_ui),
             ("fa6s.image", "Replace image placement", "Visually replace one image occurrence without changing other placements.", self.replace_pdf_image),
             ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field),
             ("fa6s.list-check", "Advanced form builder", "Create multiple fields from a JSON layout and embed validation rules.", self.create_advanced_form_ui),
