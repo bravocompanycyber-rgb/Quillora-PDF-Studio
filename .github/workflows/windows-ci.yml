@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: quillora-windows-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep an active Windows build alive; queue newer commits instead of cancelling verification.
+  cancel-in-progress: false
 
 jobs:
   test-and-build:
