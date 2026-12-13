@@ -105,6 +105,9 @@ def _reorder_direct_children(doc: fitz.Document, parent_xref, ordered_xrefs) -> 
     kind, value = doc.xref_get_key(parent, "K")
     if kind != "array":
         raise ValueError("Reading-order edits require a parent with an array of direct structure children.")
+    remainder = _REF.sub("", str(value)).strip().strip("[]").strip()
+    if remainder:
+        raise ValueError("Reading-order edits are limited to arrays containing only direct structure-element references; mixed MCID content is preserved untouched.")
     current = _refs(value)
     requested = [int(item) for item in ordered_xrefs]
     if not current or len(current) != len(set(current)):
