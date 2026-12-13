@@ -78,6 +78,10 @@ def create_advanced_form(source, output, template):
                     radio.field_type = widget_types[kind]
                     radio.rect = option_rect
                     radio.field_label = str(option.get("label") or value)[:200]
+                    # PyMuPDF requires the radio flag to be explicit before
+                    # add_widget so its internal field checker treats this as
+                    # a button-group child rather than an uninitialised xref.
+                    radio.field_flags = fitz.PDF_BTN_FIELD_IS_RADIO
                     radio.field_value = value
                     page.add_widget(radio)
                 # All radio widgets share one logical field. Set the group value
@@ -90,7 +94,7 @@ def create_advanced_form(source, output, template):
                         break
                 if selected_widget is None:
                     raise RuntimeError(f"Radio option '{selected}' was not created correctly.")
-                selected_widget.field_value = True
+                selected_widget.field_value = selected_widget.on_state()
                 selected_widget.update()
                 continue
 
