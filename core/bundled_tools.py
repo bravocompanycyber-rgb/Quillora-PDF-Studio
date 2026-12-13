@@ -15,8 +15,21 @@ def bundled_executable(*parts: str) -> str | None:
     return str(candidate) if candidate.is_file() else None
 
 
+def bundled_verapdf_cli() -> str | None:
+    """Find the veraPDF batch launcher even when IzPack adds a nested folder."""
+    root = VENDOR_DIR / "verapdf"
+    if not root.is_dir() or root.is_symlink():
+        return None
+    matches = sorted(
+        (item for item in root.rglob("verapdf.bat") if item.is_file() and not item.is_symlink()),
+        key=lambda item: (len(item.parts), str(item).lower()),
+    )
+    return str(matches[0]) if matches else None
+
+
 def configure_bundled_tools() -> dict:
     """Put bundled tools on this process' PATH without changing system settings."""
+
     if not VENDOR_DIR.is_dir():
         return {"bundled": False, "tools": {}}
 
@@ -24,7 +37,7 @@ def configure_bundled_tools() -> dict:
     ghostscript = bundled_executable("ghostscript", "bin", "gswin64c.exe")
     libreoffice = bundled_executable("libreoffice", "program", "soffice.exe")
     java = bundled_executable("java", "bin", "java.exe")
-    verapdf = bundled_executable("verapdf", "bin", "verapdf.bat")
+    verapdf = bundled_verapdf_cli()
 
     directories = [
         VENDOR_DIR / "tesseract",
@@ -34,7 +47,7 @@ def configure_bundled_tools() -> dict:
         VENDOR_DIR / "libreoffice" / "URE" / "lib",
         VENDOR_DIR / "java" / "bin",
         VENDOR_DIR / "java" / "bin" / "server",
-        VENDOR_DIR / "verapdf" / "bin",
+        Path(verapdf).parent if verapdf else VENDOR_DIR / "verapdf" / "bin",
     ]
     existing = [str(path) for path in directories if path.is_dir()]
     current = os.environ.get("PATH", "")
