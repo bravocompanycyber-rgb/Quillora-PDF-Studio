@@ -52,7 +52,9 @@ $env:PATH = "$javaBin;$env:PATH"
 # Install veraPDF unattended into the vendor folder, selecting the CLI only.
 $veraZip = Join-Path $env:RUNNER_TEMP "verapdf-installer.zip"
 $veraExtract = Join-Path $env:RUNNER_TEMP "verapdf-installer"
-Invoke-WebRequest -Uri "https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.2-installer.zip" -OutFile $veraZip
+if (Test-Path $veraExtract) { Remove-Item $veraExtract -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $veraExtract | Out-Null
+Invoke-WebRequest -Uri "https://software.verapdf.org/rel/1.30/verapdf-greenfield-1.30.2-installer.zip" -OutFile $veraZip
 Expand-Archive -Path $veraZip -DestinationPath $veraExtract -Force
 $installer = Get-ChildItem $veraExtract -Recurse -File | Where-Object {
     $_.Name -match '^(vera|verapdf)-install\.bat$'
