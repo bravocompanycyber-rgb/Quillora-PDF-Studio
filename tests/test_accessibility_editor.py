@@ -121,6 +121,7 @@ def test_table_scope_edit_preserves_existing_header_attributes(tmp_path):
     source, output = tmp_path / "table.pdf", tmp_path / "table-out.pdf"
     root, _, _, header = tagged_pdf(source)
     with fitz.open(source) as doc:
+        doc.xref_set_key(header, "A", "<< /O /Table /Headers [(row-1)] >>")
         cell = doc.get_new_xref()
         doc.update_object(cell, f"<< /Type /StructElem /S /TD /P {root} 0 R /K 3 >>")
         kind, current = doc.xref_get_key(root, "K")
@@ -134,7 +135,9 @@ def test_table_scope_edit_preserves_existing_header_attributes(tmp_path):
     ])
     with fitz.open(output) as doc:
         assert "col-name" in doc.xref_get_key(cell, "A")[1]
-        assert "/Scope/Column" in doc.xref_get_key(header, "A")[1]
+        header_attributes = doc.xref_get_key(header, "A")[1]
+        assert "/Scope/Column" in header_attributes
+        assert "row-1" in header_attributes
 
 
 def test_table_cell_rejects_unknown_header_id(tmp_path):
