@@ -287,3 +287,43 @@ def test_story_insertion_handles_complex_script_text(tmp_path):
     doc.close()
     with fitz.open(output) as check:
         assert check[0].get_text("text").strip()
+
+
+def test_image_placement_listing_reports_soft_mask(tmp_path):
+    from PIL import Image
+
+    source = tmp_path / "alpha-source.pdf"
+    image = tmp_path / "alpha.png"
+    rgba = Image.new("RGBA", (80, 80), (220, 40, 40, 180))
+    rgba.save(image)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(30, 30, 180, 180), filename=str(image))
+    doc.save(source)
+    doc.close()
+
+    placements = list_image_placements(source)
+    assert len(placements) == 1
+    assert "has_soft_mask" in placements[0]
+    assert "soft_mask_xref" in placements[0]
+
+
+def test_single_placement_replacement_preserves_transparent_png(tmp_path):
+    from PIL import Image
+
+    source, output = tmp_path / "alpha-source.pdf", tmp_path / "alpha-output.pdf"
+    original, replacement = tmp_path / "original.png", tmp_path / "replacement.png"
+    Image.new("RGB", (80, 80), "red").save(original)
+    rgba = Image.new("RGBA", (80, 80), (0, 0, 255, 128))
+    rgba.save(replacement)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(30, 30, 180, 180), filename=str(original))
+    doc.save(source)
+    doc.close()
+
+    replace_image_placement(source, output, 0, 0, replacement)
+    with fitz.open(output) as edited:
+        pix = edited[0].get_pixmap(clip=fitz.Rect(70, 70, 90, 90), alpha=False)
+        pixel = pix.pixel(5, 5)
+        assert pixel[2] > pixel[0]
