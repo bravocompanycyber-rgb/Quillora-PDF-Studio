@@ -27,7 +27,7 @@ def test_frozen_build_checks_only_bundled_resources(monkeypatch):
         "vendor/tesseract/tesseract.exe",
         "vendor/ghostscript/bin/gswin64c.exe", "vendor/ghostscript/iccprofiles/default_rgb.icc",
         "vendor/libreoffice/program/soffice.exe",
-        "vendor/java/bin/java.exe",
+        "vendor/java/bin/java.exe", "vendor/fynepdf-pdfa/fynepdf-pdfa.exe",
     )
     assert diagnostics._application_root() == Path("/bundle")
 
