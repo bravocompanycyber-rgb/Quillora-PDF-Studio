@@ -63,8 +63,29 @@ def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
             definition.unlink(missing_ok=True)
         if result.returncode != 0 or not temporary.exists() or temporary.stat().st_size == 0:
             raise RuntimeError("Ghostscript PDF/A conversion failed: " + (result.stderr or result.stdout)[-3000:])
-    return {"path": destination, "profile": "PDF/A-" + profile,
-            "message": "Conversion completed. Run veraPDF validation before relying on conformance."}
+    # Conversion success is not a conformance claim. Run veraPDF automatically
+    # when available and return its report alongside the candidate output.
+    validation = None
+    validation_error = None
+    try:
+        from core.smart_tools import SmartPDF
+        validation = SmartPDF.validate_conformance(destination, profile=profile)
+    except FileNotFoundError:
+        validation_error = "veraPDF is unavailable; this output is an unverified conversion candidate."
+    except Exception as exc:
+        validation_error = f"veraPDF validation could not complete: {type(exc).__name__}: {exc}"
+    return {
+        "path": destination,
+        "profile": "PDF/A-" + profile,
+        "validation": validation,
+        "conformant": bool(validation and validation.get("compliant")),
+        "validation_error": validation_error,
+        "message": (
+            "veraPDF reports the requested profile as compliant."
+            if validation and validation.get("compliant") else
+            "Conversion produced a candidate file, but conformance was not verified. Review the veraPDF report or error before relying on it."
+        ),
+    }
 
 
 def remediate_pdfua_metadata(source, output, title, language):
