@@ -46,9 +46,6 @@ def convert_extended_pdfa(
 
     source_path = validate_input_file(source, suffixes=(".pdf",))
     destination = validate_destination(source_path, output)
-    audit_path = destination.with_name(destination.name + ".quillora-audit.json")
-    if audit_path.exists():
-        audit_path.unlink()
     try:
         result = engine_convert(
             input_path=source_path,
@@ -77,7 +74,7 @@ def convert_extended_pdfa(
             "warnings": [str(item)[:2000] for item in warnings[:100]],
             "engine": "pdftopdfa (MPL-2.0-or-later)",
         }
-        if not success or not target_produced:
+        if not success or not target_produced or not destination.is_file() or destination.stat().st_size == 0:
             destination.unlink(missing_ok=True)
             raise RuntimeError(
                 "The extended standards engine did not produce a validated target. "
@@ -88,5 +85,3 @@ def convert_extended_pdfa(
         # Never leave an ambiguous or unvalidated output at the requested path.
         destination.unlink(missing_ok=True)
         raise
-    finally:
-        audit_path.unlink(missing_ok=True)
