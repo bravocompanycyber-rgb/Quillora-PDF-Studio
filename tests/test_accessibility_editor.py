@@ -1,7 +1,7 @@
 import fitz
 import pytest
 
-from core.accessibility_editor import edit_structure_tree
+from core.accessibility_editor import edit_structure_tree, inspect_structure_tree
 
 
 def tagged_pdf(path):
@@ -94,3 +94,23 @@ def test_table_header_ids_can_be_associated_with_data_cells(tmp_path):
     with fitz.open(output) as doc:
         assert doc.xref_get_key(header, "ID")[1] == "col-name"
         assert "col-name" in doc.xref_get_key(cell, "A")[1]
+
+
+
+def test_structure_inspector_exposes_roles_and_direct_children_in_reading_order(tmp_path):
+    source = tmp_path / "tagged.pdf"
+    root, figure, heading, header = tagged_pdf(source)
+    elements = inspect_structure_tree(source)
+    assert [item["xref"] for item in elements] == [figure, heading, header]
+    assert [item["role"] for item in elements] == ["Figure", "H1", "TH"]
+    assert elements[0]["parent_xref"] == root
+    assert elements[0]["children"] == []
+
+
+def test_structure_inspector_returns_empty_for_untagged_pdf(tmp_path):
+    source = tmp_path / "plain.pdf"
+    doc = fitz.open()
+    doc.new_page()
+    doc.save(source)
+    doc.close()
+    assert inspect_structure_tree(source) == []
