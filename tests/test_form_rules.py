@@ -1,4 +1,4 @@
-import fitz
+import pymupdf as fitz
 import pytest
 
 from core.form_rules import calculate_form_values, validate_form_values
@@ -117,3 +117,26 @@ def test_accessibility_preflight_flags_tables_without_header_cells(tmp_path):
     report = accessibility_preflight(path)
 
     assert any("no th header cells" in item["issue"].lower() for item in report["findings"])
+
+
+
+def test_form_rules_reject_nested_quantifier_regexes():
+    with pytest.raises(ValueError, match="unsafe"):
+        validate_form_values(
+            {}, [{"field": "code", "pattern": r"(a+)+$"}]
+        )
+
+
+def test_form_rules_compile_patterns_even_before_values_are_entered():
+    with pytest.raises(ValueError, match="invalid"):
+        validate_form_values(
+            {}, [{"field": "code", "pattern": "["}]
+        )
+
+
+def test_form_calculations_reject_non_finite_values():
+    with pytest.raises(ValueError, match="Invalid numeric input"):
+        calculate_form_values(
+            {"amount": "NaN"},
+            [{"target": "total", "fields": ["amount"], "operation": "sum"}],
+        )
