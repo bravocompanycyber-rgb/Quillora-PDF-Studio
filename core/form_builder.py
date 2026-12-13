@@ -78,10 +78,11 @@ def create_advanced_form(source, output, template):
                     radio.field_type = widget_types[kind]
                     radio.rect = option_rect
                     radio.field_label = str(option.get("label") or value)[:200]
-                    # PyMuPDF requires the radio flag to be explicit before
-                    # add_widget so its internal field checker treats this as
-                    # a button-group child rather than an uninitialised xref.
-                    radio.field_flags = fitz.PDF_BTN_FIELD_IS_RADIO
+                    # PyMuPDF 2.0+ creates the shared parent field and
+                    # /Kids relationship when the same field name is reused.
+                    # Supplying the export/on-state value is mandatory; do not
+                    # manually set field_flags because that can interfere with
+                    # the engine's radio-group construction.
                     radio.field_value = value
                     page.add_widget(radio)
                 # All radio widgets share one logical field. Set the group value
