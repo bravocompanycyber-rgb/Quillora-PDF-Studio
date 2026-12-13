@@ -9,6 +9,7 @@ import unicodedata
 import pymupdf as fitz
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+from core.font_manager import resolve_installed_font
 
 
 def _standard_font(span):
@@ -163,9 +164,12 @@ def replace_text_with_style(source, output, old_text, new_text):
                     (None, None) if complex_shaping
                     else _embedded_font_for_span(doc, page, span, new_text)
                 )
+                installed_font = None
+                if not font_buffer and not complex_shaping and span.get("font"):
+                    installed_font = resolve_installed_font(span.get("font"))
                 background = _solid_background_colour(page, match)
                 plans.append((match, line_rect, size, rgb, _standard_font(span),
-                              font_alias, font_buffer, background, complex_shaping))
+                              font_alias, font_buffer, installed_font, background, complex_shaping))
 
             for rect, *plan_tail in plans:
                 background = plan_tail[-2]
@@ -173,7 +177,7 @@ def replace_text_with_style(source, output, old_text, new_text):
             page.apply_redactions(images=0, graphics=0, text=0)
             page = doc.reload_page(page)
 
-            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer, background, complex_shaping in plans:
+            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer, installed_font, background, complex_shaping in plans:
                 right_edge = max(rect.x1, line_rect.x1)
                 available_width = max(4, page.rect.x1 - 12 - rect.x0)
                 width = min(
@@ -193,6 +197,13 @@ def replace_text_with_style(source, output, old_text, new_text):
                         fontname = font_alias
                     except Exception:
                         fontname = fallback_font
+
+                if installed_font and installed_font.get("path"):
+                    try:
+                        page.insert_font(fontname="qinstalled", fontfile=installed_font["path"])
+                        fontname = "qinstalled"
+                    except Exception:
+                        installed_font = None
 
                 fitted = False
                 trial_size = size
@@ -251,7 +262,9 @@ def replace_text_with_style(source, output, old_text, new_text):
     return {
         "path": destination,
         "replacements": replacements,
-        "note": "Embedded font reuse is attempted when the source PDF contains an extractable font. Review glyph appearance, backgrounds, spacing and line wrapping.",
+        "font_used": "embedded or installed" if any(plan[5] or plan[7] for plan in plans) else "built-in fallback",
+        "font_warning": "The exact source font was unavailable; Quillora used a built-in substitute. Glyph appearance and spacing may differ." if any(not plan[5] and not plan[6] and not plan[7] for plan in plans) else "",
+        "note": "Quillora checks embedded fonts first, then rescans installed local fonts, then uses a built-in substitute. Review glyph appearance, backgrounds, spacing and line wrapping.",
     }
 
 
