@@ -66,7 +66,6 @@ def create_advanced_form(source, output, template):
                 selected = str(item.get("default", values[0]))
                 if selected not in values:
                     raise ValueError(f"Default value for radio group {widget_name} must match an option.")
-                group_widgets = []
                 for option, value in zip(options, values):
                     rect_values = option.get("rect")
                     if not isinstance(rect_values, list) or len(rect_values) != 4:
@@ -81,7 +80,6 @@ def create_advanced_form(source, output, template):
                     radio.field_label = str(option.get("label") or value)[:200]
                     radio.field_value = value
                     page.add_widget(radio)
-                    group_widgets.append(radio)
                 # All radio widgets share one logical field. Set the group value
                 # after creation so the selected option is deterministic.
                 page = doc.reload_page(page)
