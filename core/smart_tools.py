@@ -569,10 +569,36 @@ class SmartPDF:
         with fitz.open(str(source)) as doc:
             if doc.needs_pass:
                 raise ValueError("Unlock the PDF before filling form fields.")
-            for page in doc:
+            pages = list(doc)
+            radio_groups = {}
+            for page in pages:
+                for widget in page.widgets() or []:
+                    if widget.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON:
+                        radio_groups.setdefault(widget.field_name or "", []).append(widget)
+            for name, widgets in radio_groups.items():
+                if name not in normalized:
+                    continue
+                selected_value = str(normalized[name])
+                states = {str(widget.on_state()) for widget in widgets}
+                if selected_value not in states:
+                    raise ValueError(
+                        f"'{selected_value}' is not an allowed radio option for field '{name}'."
+                    )
+                selected_widget = next(
+                    (widget for widget in widgets if str(widget.on_state()) == selected_value),
+                    None,
+                )
+                if selected_widget is None:
+                    raise ValueError(f"Radio option for '{name}' could not be located.")
+                selected_widget.field_value = True
+                selected_widget.update()
+                expected_types[name] = "radio"
+                updated.append(name)
+
+            for page in pages:
                 for widget in page.widgets() or []:
                     name = widget.field_name or ""
-                    if name not in normalized:
+                    if name not in normalized or widget.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON:
                         continue
                     value = normalized[name]
                     if widget.field_type == fitz.PDF_WIDGET_TYPE_TEXT:
@@ -641,6 +667,8 @@ class SmartPDF:
                         actual_checked = str(actual).casefold() not in {"off", "false", "0", ""}
                         if actual_checked != bool(expected):
                             raise RuntimeError(f"Checkbox '{name}' failed verification.")
+                    if kind == "radio" and str(actual) != str(expected):
+                        raise RuntimeError(f"Selected radio option for '{name}' failed verification.")
         return {"path": destination, "updated_fields": updated, "updated_count": len(updated)}
 
 
