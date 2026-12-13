@@ -95,7 +95,7 @@ def _set_cell_headers(doc: fitz.Document, xref: int, header_ids) -> None:
         if value not in normalized:
             normalized.append(value)
     pdf_values = " ".join(fitz.get_pdf_str(value) for value in normalized)
-    doc.xref_set_key(xref, "A", "<< /O /Table /Headers [" + pdf_values + "] >>")
+    doc.xref_set_key(xref, "A/Headers", "[" + pdf_values + "]")
 
 
 def _reorder_direct_children(doc: fitz.Document, parent_xref, ordered_xrefs) -> None:
