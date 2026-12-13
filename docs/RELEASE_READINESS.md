@@ -35,6 +35,7 @@ This document defines the minimum evidence required before Quillora can be calle
 - Evaluate a PDF 2.0-aware conversion SDK/backend for PDF/A-4 and a semantic-preserving authoring/conversion backend for level A. Review licensing and redistribution before bundling.
 
 ### 4. Repair
+- Use scripts/run_repair_corpus.py to run the privacy-conscious corpus harness against a local directory. It stores no extracted text or repaired PDF copies; its JSON report records source hashes, page counts, text-fingerprint matches, statuses and error types. Matching text fingerprints are not visual-equivalence proof.
 - Keep a versioned corpus of synthetic and user-consented real-world files: truncated xref, wrong startxref, missing trailer entries, damaged object streams, broken page trees, malformed streams, damaged fonts, encrypted files, incremental updates and hybrid-reference PDFs.
 - For each fixture record the original SHA-256, expected recoverable properties, engine path, output SHA-256 and manual review result.
 - Test parser auto-recovery, Ghostscript fallback, timeout, cancellation, disk-full/permission failure and invalid converter output.
