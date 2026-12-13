@@ -28,6 +28,7 @@ from core.smart_tools import SmartPDF
 from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
 from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata, pdfa_conversion_capabilities
+from core.font_manager import inspect_pdf_fonts
 from core.accessibility_editor import inspect_structure_tree, edit_structure_tree
 from core.layout_editor import replace_text_with_style, replace_embedded_image, list_image_placements, replace_image_placement
 from core.annotations import add_highlight, add_note
@@ -1138,6 +1139,50 @@ class MainWindow(QMainWindow):
         self.run_job(lambda: SmartPDF.visual_compare(first, second, folder),
                      show, "Rendering and comparing PDF pages")
 
+    def inspect_pdf_fonts_ui(self):
+        source = self.choose_pdf("Inspect fonts in PDF")
+        if not source:
+            return
+
+        def show(report):
+            lines = [
+                f"Font files scanned: {report['font_files_scanned']}",
+                "Local fonts are rescanned each time this report is opened.",
+                "",
+            ]
+            for item in report["fonts"]:
+                pages = ", ".join(map(str, item["pages"][:30])) or "unknown"
+                lines.extend([
+                    f"PDF font: {item['pdf_font']}",
+                    f"Pages: {pages}",
+                    f"Status: {item['status'].upper()}",
+                ])
+                if item["status"] == "missing":
+                    lines.append("WARNING: Exact font is not embedded and was not found locally.")
+                    if item.get("fallback"):
+                        lines.append(
+                            f"Closest local candidate: {item['fallback']['family']} "
+                            f"({item['fallback']['path']})"
+                        )
+                    else:
+                        lines.append("No close local substitute was detected.")
+                elif item["status"] == "installed":
+                    lines.append("Exact family detected locally; replacement can use its installed font file.")
+                else:
+                    lines.append("Embedded font resource detected in the PDF.")
+                lines.append("")
+            if not report["fonts"]:
+                lines.append("No searchable text fonts were detected.")
+            text = "\\n".join(lines)
+            box = QMessageBox(self)
+            box.setWindowTitle("PDF font inventory")
+            box.setText(text[:14000])
+            box.setDetailedText(text)
+            box.setStandardButtons(QMessageBox.StandardButton.Ok)
+            box.exec()
+
+        self.run_job(lambda: inspect_pdf_fonts(source), show, "Inspecting embedded and installed fonts")
+
     def replace_pdf_text(self):
         source = self.choose_pdf("Select PDF to edit")
         if not source:
@@ -1148,6 +1193,25 @@ class MainWindow(QMainWindow):
         new, ok = QInputDialog.getText(self, "Replace searchable text", "Replacement text:")
         if not ok:
             return
+        font_report = inspect_pdf_fonts(source)
+        missing = [item for item in font_report["fonts"] if item["status"] == "missing"]
+        if missing:
+            summary = "\\n".join(
+                f"• {item['pdf_font']} (pages {', '.join(map(str, item['pages'][:8]))})"
+                for item in missing[:12]
+            )
+            answer = QMessageBox.warning(
+                self, "Missing PDF fonts detected",
+                "These exact fonts are neither embedded in the PDF nor installed on this computer:\\n\\n"
+                + summary
+                + "\\n\\nQuillora will rescan installed fonts and try the closest local match. "
+                  "If no usable match exists, it will use a built-in substitute. Text appearance may change. "
+                  "Install the exact licensed font and retry for best fidelity.",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Ok:
+                return
         confirm = QMessageBox.warning(
             self, "Review layout",
             "Quillora attempts to reuse an embedded font and approximate the original style. "
