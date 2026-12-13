@@ -9,7 +9,7 @@ The portable Windows release bundles Tesseract OCR, Ghostscript and its default 
 | Ghostscript | PDF/A-1b, PDF/A-2b and PDF/A-3b conversion | Bundled in the portable release. Source developers may install Ghostscript separately. |
 | ICC output profile | PDF/A conversion output intent | Select a valid ICC/ICM profile appropriate for the document and output workflow. Do not assume an arbitrary profile is suitable. |
 | veraPDF CLI and Java runtime | PDF/A and PDF/UA conformance validation | Both are bundled in the portable release. Source developers may install veraPDF and a supported Java runtime separately. |
-| HTTPS WebDAV server and account | Remote document sharing and reviewer comment sidecars | Use a WebDAV service such as a self-hosted Nextcloud/ownCloud or another trusted provider. Create a dedicated account or app password. |
+| HTTPS Remote sharing is not included in the local-only desktop release. server and account | Remote document sharing and reviewer comment sidecars | Use a WebDAV service such as a self-hosted Nextcloud/ownCloud or another trusted provider. Create a dedicated account or app password. |
 | PKCS#12 certificate (.p12/.pfx) | Certificate-backed PDF signing | Obtain a certificate from an issuer appropriate to your intended use. Keep its password private and maintain the issuer's trust chain. |
 
 ## WebDAV setup
