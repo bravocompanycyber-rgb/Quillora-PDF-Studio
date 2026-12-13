@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.config import APP_NAME, VERSION
-from core.bundled_tools import bundled_executable
+from core.bundled_tools import bundled_executable, bundled_fynepdf_cli
 from core.advanced_pdf import AdvancedPDF
 from core.database import initialize_database, get_recent_documents, record_document, record_operation
 from core.ocr_engine import OCREngine
@@ -1298,39 +1298,60 @@ class MainWindow(QMainWindow):
         source = self.choose_pdf("Select PDF to convert to PDF/A")
         if not source:
             return
-        icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
-        if icc:
-            use_default = QMessageBox.question(
-                self, "PDF/A colour profile",
-                "Use Quillora's bundled sRGB ICC profile?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes,
-            ) == QMessageBox.StandardButton.Yes
-            if not use_default:
+
+        capabilities = pdfa_conversion_capabilities()
+        profiles = capabilities["conversion_profiles"]
+        if not profiles:
+            QMessageBox.warning(
+                self, "PDF/A conversion unavailable",
+                "No supported PDF/A converter is bundled. Reinstall Quillora to restore its portable engines."
+            )
+            return
+
+        # FynePDF embeds its own output intent and needs no external ICC file.
+        # Only the Ghostscript fallback requires an ICC profile from the user.
+        icc = None
+        if not bundled_fynepdf_cli():
+            icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
+            if icc:
+                use_default = QMessageBox.question(
+                    self, "PDF/A colour profile",
+                    "Use Quillora's bundled sRGB ICC profile?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                ) == QMessageBox.StandardButton.Yes
+                if not use_default:
+                    icc = QFileDialog.getOpenFileName(
+                        self, "Select RGB ICC colour profile", "",
+                        "ICC profiles (*.icc *.icm)"
+                    )[0]
+            else:
                 icc = QFileDialog.getOpenFileName(
                     self, "Select RGB ICC colour profile", "",
                     "ICC profiles (*.icc *.icm)"
                 )[0]
-        else:
-            icc = QFileDialog.getOpenFileName(
-                self, "Select RGB ICC colour profile", "",
-                "ICC profiles (*.icc *.icm)"
-            )[0]
-        if not icc:
-            return
+            if not icc:
+                return
+
         profile, accepted = QInputDialog.getItem(
-            self, "PDF/A conversion", "Target profile:", pdfa_conversion_capabilities()["conversion_profiles"], 0, False
+            self, "PDF/A conversion", "Target profile:", profiles, 0, False
         )
         if not accepted:
             return
         output = self.save_pdf("Save PDF/A copy")
         if output:
             def show(result):
+                details = ""
+                engine_result = result.get("engine_result") or {}
+                if engine_result.get("problems"):
+                    details = "\n\nConverter notes:\n" + "\n".join(
+                        str(item) for item in engine_result["problems"][:12]
+                    )
                 QMessageBox.information(
                     self, "PDF/A conversion",
                     f"Created: {result['path']}\nTarget: {result['profile']}\n"
                     f"Conformance verified: {result['conformant']}\n\n"
-                    f"{result['message']}\n{result.get('validation_error') or ''}"
+                    f"{result['message']}\n{result.get('validation_error') or ''}{details}"
                 )
             self.run_job(
                 lambda: convert_to_pdfa(source, output, icc, profile), show,
