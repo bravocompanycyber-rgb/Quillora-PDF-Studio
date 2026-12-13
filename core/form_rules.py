@@ -10,8 +10,12 @@ from decimal import Decimal, InvalidOperation
 
 
 def validate_form_values(values, rules):
+    if not isinstance(values, dict) or not isinstance(rules, list) or len(rules) > 500:
+        raise ValueError("Form values must be an object and rules must be an array of at most 500 entries.")
     errors = []
     for rule in rules:
+        if not isinstance(rule, dict):
+            raise ValueError("Each form validation rule must be an object.")
         field = str(rule.get("field", "")).strip()
         if not field:
             continue
@@ -23,8 +27,16 @@ def validate_form_values(values, rules):
             continue
         if not text:
             continue
-        if "pattern" in rule and not re.fullmatch(str(rule["pattern"]), text):
-            errors.append(f"{label} does not match the required format.")
+        if "pattern" in rule:
+            pattern = str(rule["pattern"])
+            if len(pattern) > 256 or re.search(r"\\\\[1-9]|\\(\\?([=!<]|P=)|\\([^)]*[+*{][^)]*\\)[+*{]", pattern):
+                raise ValueError(f"The validation pattern for '{field}' is too complex or unsafe.")
+            try:
+                compiled = re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(f"The validation pattern for '{field}' is invalid.") from exc
+            if not compiled.fullmatch(text):
+                errors.append(f"{label} does not match the required format.")
         if "min_length" in rule and len(text) < int(rule["min_length"]):
             errors.append(f"{label} must contain at least {int(rule['min_length'])} characters.")
         if "max_length" in rule and len(text) > int(rule["max_length"]):
@@ -34,6 +46,8 @@ def validate_form_values(values, rules):
         if "minimum" in rule or "maximum" in rule:
             try:
                 number = Decimal(text)
+                if not number.is_finite():
+                    raise InvalidOperation
                 if "minimum" in rule and number < Decimal(str(rule["minimum"])):
                     errors.append(f"{label} must be at least {rule['minimum']}.")
                 if "maximum" in rule and number > Decimal(str(rule["maximum"])):
@@ -50,10 +64,13 @@ def calculate_form_values(values, calculations):
         target = str(rule.get("target", "")).strip()
         fields = list(rule.get("fields") or [])
         operation = str(rule.get("operation", "sum")).lower()
-        if not target or not fields or operation not in {"sum", "subtract", "multiply", "divide"}:
-            raise ValueError("Each calculation needs a target, fields and a supported operation.")
+        if (not target or not fields or len(fields) > 50
+                or operation not in {"sum", "subtract", "multiply", "divide"}):
+            raise ValueError("Each calculation needs a target, 1–50 fields and a supported operation.")
         try:
             numbers = [Decimal(str(result[name])) for name in fields]
+            if any(not number.is_finite() for number in numbers):
+                raise InvalidOperation
             if operation == "sum":
                 value = sum(numbers, Decimal("0"))
             elif operation == "subtract":
@@ -72,5 +89,7 @@ def calculate_form_values(values, calculations):
                     value /= number
         except (KeyError, InvalidOperation) as exc:
             raise ValueError(f"Invalid numeric input for calculation '{target}'.") from exc
+        if not value.is_finite() or abs(value) > Decimal("1e100"):
+            raise ValueError(f"Calculation '{target}' produced an out-of-range result.")
         result[target] = format(value, "f")
     return result
