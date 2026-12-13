@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import fitz
+import pymupdf as fitz
 
 from core.standards import convert_to_pdfa, pdfa_conversion_capabilities
 
