@@ -85,11 +85,15 @@ def create_advanced_form(source, output, template):
                 # All radio widgets share one logical field. Set the group value
                 # after creation so the selected option is deterministic.
                 page = doc.reload_page(page)
+                selected_widget = None
                 for radio in page.widgets() or []:
-                    if radio.field_name == widget_name:
-                        radio.field_value = selected
-                        radio.update()
+                    if radio.field_name == widget_name and radio.on_state() == selected:
+                        selected_widget = radio
                         break
+                if selected_widget is None:
+                    raise RuntimeError(f"Radio option '{selected}' was not created correctly.")
+                selected_widget.field_value = True
+                selected_widget.update()
                 continue
 
             rect_values = item.get("rect")
