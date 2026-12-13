@@ -282,9 +282,46 @@ def replace_image_placement(source, output, page_number, placement_index, replac
         if not 0 <= placement_index < len(placements):
             raise IndexError("Invalid image placement number.")
         selected_xref = int(placements[placement_index].get("xref", 0) or 0)
-        rect = fitz.Rect(placements[placement_index].get("bbox", (0, 0, 0, 0))) & page.rect
+        selected = placements[placement_index]
+        transform = selected.get("transform")
+        if transform and len(transform) >= 4 and (
+            abs(float(transform[1])) > 0.001 or abs(float(transform[2])) > 0.001
+        ):
+            raise ValueError(
+                "This image is rotated or sheared. The current placement editor only "
+                "supports axis-aligned images; use an image-aware PDF editor for this placement."
+            )
+        rect = fitz.Rect(selected.get("bbox", (0, 0, 0, 0))) & page.rect
         if rect.is_empty:
             raise ValueError("The selected image placement has no visible page area.")
+        text_overlaps = []
+        for block in page.get_text("dict").get("blocks", []):
+            for line in block.get("lines", []):
+                for span in line.get("spans", []):
+                    span_rect = fitz.Rect(span.get("bbox", (0, 0, 0, 0)))
+                    if not span_rect.is_empty and span_rect.intersects(rect):
+                        text_overlaps.append(span.get("text", "")[:40])
+        if text_overlaps:
+            raise ValueError(
+                "The selected image overlaps selectable text. Replacement was stopped "
+                "to avoid covering or damaging that text."
+            )
+        drawing_overlaps = []
+        for drawing in page.get_drawings():
+            drawing_rect = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if not drawing_rect.is_empty and drawing_rect.intersects(rect):
+                drawing_overlaps.append(drawing_rect)
+        if drawing_overlaps:
+            raise ValueError(
+                "The selected image overlaps vector artwork or drawing content. "
+                "Replacement was stopped because that artwork cannot yet be reconstructed safely."
+            )
+        for annotation in page.annots() or []:
+            if fitz.Rect(annotation.rect).intersects(rect):
+                raise ValueError(
+                    "The selected image overlaps a page annotation. Move or remove the annotation "
+                    "before replacing this image."
+                )
         overlaps = []
         for index, info in enumerate(placements):
             if index == placement_index:
