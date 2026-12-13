@@ -9,19 +9,7 @@ The portable Windows release bundles Tesseract OCR, Ghostscript and its default 
 | Ghostscript | PDF/A-1b, PDF/A-2b and PDF/A-3b conversion | Bundled in the portable release. Source developers may install Ghostscript separately. |
 | ICC output profile | PDF/A conversion output intent | Select a valid ICC/ICM profile appropriate for the document and output workflow. Do not assume an arbitrary profile is suitable. |
 | veraPDF CLI and Java runtime | PDF/A and PDF/UA conformance validation | Both are bundled in the portable release. Source developers may install veraPDF and a supported Java runtime separately. |
-| HTTPS Remote sharing is not included in the local-only desktop release. server and account | Remote document sharing and reviewer comment sidecars | Use a WebDAV service such as a self-hosted Nextcloud/ownCloud or another trusted provider. Create a dedicated account or app password. |
 | PKCS#12 certificate (.p12/.pfx) | Certificate-backed PDF signing | Obtain a certificate from an issuer appropriate to your intended use. Keep its password private and maintain the issuer's trust chain. |
-
-## WebDAV setup
-
-1. Confirm that the provider supports WebDAV over HTTPS, PROPFIND, GET, PUT, OPTIONS, ETags and standard HTTP conditional headers.
-2. Create the remote folder before connecting (the default is /Quillora).
-3. In Quillora, open **Document Security → Configure shared workspace**.
-4. Enter the HTTPS WebDAV base URL, username, app password and remote folder. Do not paste credentials into the URL.
-5. Quillora stores the password through the operating-system credential manager. The JSON settings file contains the URL and username only.
-6. Use **Share document** to upload, **Download shared document** to retrieve, and **Add reviewer comment** to write a review sidecar.
-
-Uploads use ETags to avoid silently overwriting a changed remote document. If the server does not provide ETags, Quillora refuses an unsafe replacement. WebDAV sharing is file-based collaboration; it does not provide live simultaneous editing, identity management or merge conflict resolution. Keep a separate backup of important shared documents.
 
 ## PDF/UA authoring guidance
 
