@@ -1407,9 +1407,10 @@ class MainWindow(QMainWindow):
             if not accepted:
                 return
             element = elements[labels.index(selected)]
-            actions = ["Set Figure alternative text", "Set accessible replacement text (ActualText)",
-                       "Set language", "Set table-header scope", "Set table-header ID",
-                       "Associate data cell with header IDs", "Reorder all direct children"]
+            actions = (["Reorder all direct children"] if element.get("is_root") else
+                       ["Set Figure alternative text", "Set accessible replacement text (ActualText)",
+                        "Set language", "Set table-header scope", "Set table-header ID",
+                        "Associate data cell with header IDs", "Reorder all direct children"])
             action, accepted = QInputDialog.getItem(
                 self, "Structure remediation", f"{element['role']} · object {element['xref']}",
                 actions, 0, False
@@ -1417,32 +1418,32 @@ class MainWindow(QMainWindow):
             if not accepted:
                 return
             edit = None
-            if action == actions[0]:
+            if action == "Set Figure alternative text":
                 value, ok = QInputDialog.getMultiLineText(self, "Figure alternative text", "Describe the meaningful image:")
                 if ok and value.strip():
                     edit = {"action": "set_alt", "xref": element["xref"], "text": value}
-            elif action == actions[1]:
+            elif action == "Set accessible replacement text (ActualText)":
                 value, ok = QInputDialog.getMultiLineText(self, "Accessible replacement text", "Text exposed to assistive technology:")
                 if ok and value.strip():
                     edit = {"action": "set_actual_text", "xref": element["xref"], "text": value}
-            elif action == actions[2]:
+            elif action == "Set language":
                 value, ok = QInputDialog.getText(self, "Structure language", "BCP 47 language (e.g. en-US):", text="en-US")
                 if ok and value.strip():
                     edit = {"action": "set_language", "xref": element["xref"], "language": value}
-            elif action == actions[3]:
+            elif action == "Set table-header scope":
                 value, ok = QInputDialog.getItem(self, "Table header scope", "Scope:", ["Row", "Column", "Both"], 0, False)
                 if ok:
                     edit = {"action": "set_table_header_scope", "xref": element["xref"], "scope": value}
-            elif action == actions[4]:
+            elif action == "Set table-header ID":
                 value, ok = QInputDialog.getText(self, "Table header ID", "Unique ID (e.g. col-name):")
                 if ok and value.strip():
                     edit = {"action": "set_table_header_id", "xref": element["xref"], "identifier": value}
-            elif action == actions[5]:
+            elif action == "Associate data cell with header IDs":
                 value, ok = QInputDialog.getText(self, "Table cell headers", "Header IDs separated by commas:")
                 if ok and value.strip():
                     edit = {"action": "set_table_cell_headers", "xref": element["xref"],
                             "header_ids": [part.strip() for part in value.split(",") if part.strip()]}
-            elif action == actions[6]:
+            elif action == "Reorder all direct children":
                 children = element.get("children", [])
                 if not children:
                     QMessageBox.information(self, "No direct children", "This structure element has no reorderable direct semantic children.")
