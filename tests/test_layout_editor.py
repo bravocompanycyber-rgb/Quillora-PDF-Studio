@@ -182,3 +182,38 @@ def test_replacing_only_image_removes_original_embedded_image_bytes(tmp_path):
             assert remaining["image"] != old_bytes
         except Exception:
             pass
+
+
+def test_text_replacement_preserves_flat_coloured_background(tmp_path):
+    source, output = tmp_path / "colour.pdf", tmp_path / "edited.pdf"
+    doc = fitz.open()
+    page = doc.new_page()
+    page.draw_rect(fitz.Rect(60, 60, 320, 115), color=None, fill=(0.12, 0.28, 0.48))
+    page.insert_text((72, 96), "Original title", fontsize=18, color=(1, 1, 1))
+    doc.save(source)
+    doc.close()
+    replace_text_with_style(source, output, "Original title", "New title")
+    with fitz.open(output) as edited:
+        pix = edited[0].get_pixmap(clip=fitz.Rect(62, 62, 68, 68), alpha=False)
+        assert tuple(pix.samples[:3]) == tuple(round(channel * 255) for channel in (0.12, 0.28, 0.48))
+
+
+def test_text_replacement_refuses_nonuniform_artwork_background(tmp_path):
+    from PIL import Image, ImageDraw
+
+    source, output = tmp_path / "artwork.pdf", tmp_path / "edited.pdf"
+    artwork = tmp_path / "artwork.png"
+    image = Image.new("RGB", (600, 160))
+    draw = ImageDraw.Draw(image)
+    for x in range(600):
+        draw.line((x, 0, x, 160), fill=(x % 255, (x * 3) % 255, (x * 7) % 255))
+    image.save(artwork)
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_image(fitz.Rect(40, 40, 500, 180), filename=str(artwork))
+    page.insert_text((72, 110), "Original title", fontsize=18, color=(1, 1, 1))
+    doc.save(source)
+    doc.close()
+    with pytest.raises(ValueError, match="non-uniform background"):
+        replace_text_with_style(source, output, "Original title", "New title")
+    assert not output.exists()
