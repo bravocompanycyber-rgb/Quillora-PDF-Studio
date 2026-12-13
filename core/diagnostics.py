@@ -11,7 +11,7 @@ from pathlib import Path
 from core.config import DATA_DIR, DATABASE_PATH, LOG_DIR, OUTPUT_DIR, TEMP_DIR
 from core.database import initialize_database
 from core.logger import get_logger, purge_legacy_logs
-from core.bundled_tools import bundled_executable, bundled_verapdf_cli, configure_bundled_tools, smoke_test_bundled_tools
+from core.bundled_tools import bundled_executable, bundled_verapdf_cli, bundled_fynepdf_cli, configure_bundled_tools, smoke_test_bundled_tools
 
 
 def _application_root() -> Path:
@@ -29,7 +29,7 @@ def _required_application_files() -> tuple[str, ...]:
             "vendor/tesseract/tesseract.exe",
             "vendor/ghostscript/bin/gswin64c.exe", "vendor/ghostscript/iccprofiles/default_rgb.icc",
             "vendor/libreoffice/program/soffice.exe",
-            "vendor/java/bin/java.exe",
+            "vendor/java/bin/java.exe", "vendor/fynepdf-pdfa/fynepdf-pdfa.exe",
         )
     return ("main.py", "requirements.txt", "start.bat", "assets/logo.ico")
 
@@ -81,6 +81,7 @@ def run_diagnostics():
         ("LibreOffice conversion", bundled_executable("libreoffice", "program", "soffice.exe") or shutil.which("soffice")),
         ("veraPDF conformance", bundled_verapdf_cli() or shutil.which("verapdf.bat") or shutil.which("verapdf")),
         ("Java runtime for veraPDF", bundled_executable("java", "bin", "java.exe") or shutil.which("java")),
+        ("FynePDF PDF/A converter", bundled_fynepdf_cli()),
     )
     for label, executable in native_tools:
         checks.append({
