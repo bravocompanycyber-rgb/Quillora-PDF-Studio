@@ -35,9 +35,9 @@ def test_explicit_structure_edits_preserve_tree_and_set_figure_alt(tmp_path):
     ])
     assert result["count"] == 4
     with fitz.open(output) as doc:
-        assert doc.xref_get_key(figure, "Alt")[1] == "(A labelled process diagram)"
-        assert doc.xref_get_key(heading, "Lang")[1] == "(en-KE)"
-        assert "/Scope /Column" in doc.xref_get_key(header, "A")[1]
+        assert doc.xref_get_key(figure, "Alt")[1] == "A labelled process diagram"
+        assert doc.xref_get_key(heading, "Lang")[1] == "en-KE"
+        assert "/Scope/Column" in doc.xref_get_key(header, "A")[1]
         assert [int(x) for x in __import__("re").findall(
             r"(\d+)\s+\d+\s+R", doc.xref_get_key(root, "K")[1]
         )] == [heading, figure, header]
@@ -92,5 +92,5 @@ def test_table_header_ids_can_be_associated_with_data_cells(tmp_path):
         {"action": "set_table_cell_headers", "xref": cell, "header_ids": ["col-name"]},
     ])
     with fitz.open(output) as doc:
-        assert doc.xref_get_key(header, "ID")[1] == "(col-name)"
-        assert "(col-name)" in doc.xref_get_key(cell, "A")[1]
+        assert doc.xref_get_key(header, "ID")[1] == "col-name"
+        assert "col-name" in doc.xref_get_key(cell, "A")[1]
