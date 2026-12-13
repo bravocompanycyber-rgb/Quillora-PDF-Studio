@@ -1,4 +1,4 @@
-import fitz
+import pymupdf as fitz
 import pytest
 
 from core.form_builder import create_advanced_form, read_form_rules, validate_advanced_form
