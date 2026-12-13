@@ -14,7 +14,7 @@ import fitz
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
 
 
-_REF = re.compile(r"(\d+)\s+\d+\s+R")
+_REF = re.compile(r"(\d+)\s+(\d+)\s+R")
 
 
 def _refs(value: str) -> list[int]:
