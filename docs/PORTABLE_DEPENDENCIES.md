@@ -20,13 +20,14 @@ The intended user experience is one Quillora installer. Users should not need to
 | Component | Expected location | Role | Current pipeline |
 |---|---|---|---|
 | Tesseract | vendor/tesseract/tesseract.exe + tessdata/eng.traineddata | OCR | Downloaded/copied and smoke-tested |
-| Ghostscript | vendor/ghostscript/bin/gswin64c.exe | PDF rewrite and PDF/A-1b/2b/3b conversion | Downloaded/copied and smoke-tested |
+| Ghostscript | vendor/ghostscript/bin/gswin64c.exe | PDF rewrite and fallback PDF/A-1b/2b/3b conversion | Downloaded/copied and smoke-tested |
 | ICC profile | vendor/ghostscript/iccprofiles/default_rgb.icc | PDF/A output intent | Copied and presence-checked |
 | Temurin JRE 21 | vendor/java/bin/java.exe | Runs veraPDF | Downloaded directly from Adoptium |
-| veraPDF CLI | vendor/verapdf/bin/verapdf.bat (resolved recursively by setup) | PDF/A and PDF/UA validation | Installed and smoke-tested |
+| veraPDF CLI | vendor/verapdf/**/verapdf.bat (resolved recursively) | Independent PDF/A and PDF/UA validation | Installed and smoke-tested |
+| FynePDF CLI | vendor/fynepdf-pdfa/fynepdf-pdfa.exe | Preferred MIT-licensed PDF/A-1b/2b/3b conversion; preserves document objects | Downloaded from pinned release, SHA-256 verified and smoke-tested |
 | LibreOffice | vendor/libreoffice/program/soffice.exe | Office conversion and tagged PDF export | Downloaded/copied and smoke-tested |
 
-The veraPDF installer may choose a nested installation folder. The build script and runtime resolver now search below vendor/verapdf for verapdf.bat, select the shallowest matching CLI and add its directory to the process-local PATH. The clean Windows build must still verify this against the actual installer output.
+The veraPDF installer may choose a nested installation folder. The build script accepts the official installer batch filename variants or falls back to the installer JAR, runs an unattended CLI-only installation, and verifies the resulting CLI. The runtime resolver searches below vendor/verapdf and selects the shallowest matching CLI. FynePDF is preferred for PDF/A conversion; Ghostscript remains a fallback. FynePDF supports only PDF/A-1b, 2b and 3b. Neither engine is advertised as converting PDF/A-a/u or PDF/A-4.
 
 ## Components not currently bundled as independent tools
 
