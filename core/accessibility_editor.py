@@ -123,7 +123,12 @@ def _set_cell_headers(doc: fitz.Document, xref: int, header_ids) -> None:
 
 def _reorder_direct_children(doc: fitz.Document, parent_xref, ordered_xrefs) -> None:
     parent = int(parent_xref)
-    _require_element(doc, parent)
+    if parent <= 0 or parent >= doc.xref_length():
+        raise ValueError("Invalid structure parent reference.")
+    parent_role = _role(doc, parent)
+    type_kind, type_value = doc.xref_get_key(parent, "Type")
+    if not parent_role and not (type_kind == "name" and str(type_value).lstrip("/") == "StructTreeRoot"):
+        raise ValueError("Reading order can only be changed on a StructTreeRoot or semantic structure element.")
     kind, value = doc.xref_get_key(parent, "K")
     if kind != "array":
         raise ValueError("Reading-order edits require a parent with an array of direct structure children.")
@@ -229,7 +234,13 @@ def inspect_structure_tree(source):
             return elements
         root = root_refs[0]
         kind, kids = doc.xref_get_key(root, "K")
-        pending = [(xref, None, 0) for xref in reversed(_refs(kids))]
+        root_children = _refs(kids)
+        elements.append({
+            "xref": root, "parent_xref": None, "role": "Structure tree root",
+            "depth": 0, "children": root_children, "alt": "",
+            "actual_text": "", "language": "", "is_root": True,
+        })
+        pending = [(xref, root, 1) for xref in reversed(root_children)]
         visited = set()
         while pending and len(elements) < 5000:
             xref, parent, depth = pending.pop()
