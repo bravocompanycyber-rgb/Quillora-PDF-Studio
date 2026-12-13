@@ -29,14 +29,14 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Tagged PDF/UA export from Word/Writer | Implemented as a candidate export using LibreOffice tagged-PDF and PDF/UA options; source headings, language, table semantics and image alternatives must be authored correctly, then validate with veraPDF and human review |
 | Office documents to PDF | Implemented through bundled LibreOffice in the portable release for DOCX/DOC/ODT/RTF/PPTX/PPT/XLSX/XLS/ODS; source builds may provide it on PATH |
 | PDF to editable Word | Implemented as text/image reconstruction to DOCX; columns, tables, fonts and exact page layout require review |
-| Remote shared workspace | Implemented WebDAV client with OS-keyring credentials, HTTPS-only transport, ETag conflict checks, downloads and shared review-comment sidecars; requires a WebDAV account/server |
+| Remote shared workspace | Not included by design; the desktop application exposes local-only processing |
 | Cloud real-time co-editing | Not implemented: no live simultaneous editing, hosted identity/permissions service or conflict-free collaborative editor |
 | Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
 | Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; smart compression compares verified lossless and optional lossy candidates and selects the smallest; skips soft-mask images and reports processed/skipped counts; review quality |
 | Batch jobs with per-file reports and cancellation | Implemented for batch PDF-to-image conversion and smart compression; cancellation stops before the next file and preserves completed outputs |
 | Automatic recovery from unreadable/corrupt PDFs | Best-effort only; no tool can guarantee recovery of every damaged file |
 | Office document round-trip editing | Partial: Office-to-PDF and PDF-to-DOCX are available; fidelity-guaranteed PDF-to-Office round trips are not |
-| Real-time cloud co-editing and hosted e-sign workflows | Not implemented; WebDAV sharing and review-comment sidecars are available, but there is no live co-authoring or hosted identity service |
+| Cloud collaboration and hosted e-sign workflows | Not included; Quillora is a local-only desktop application |
 
 ## Smart maintenance principles
 
@@ -56,7 +56,6 @@ This matrix distinguishes implemented features from partial workflows and planne
 
 PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercial distribution must resolve that license or replace the dependency. Review `docs/THIRD_PARTY_NOTICES.md` before publishing binaries. Certificate signing, Ghostscript conversion and veraPDF validation require Windows integration testing with real certificates, ICC profiles and representative PDFs before commercial release.
 
-- WebDAV sharing requires an HTTPS server, an account, server support for WebDAV methods and ETags, and a working OS credential store. Conditional uploads detect concurrent changes; they do not merge simultaneous edits.
 
 
 ## Privacy and local data handling
@@ -66,5 +65,4 @@ PyMuPDF is offered under AGPLv3 or a commercial license. A proprietary/commercia
 - Startup removes the legacy SQLite database, including document/history tables and its WAL/SHM sidecars; no persistent document database is used.
 - Application logging uses a non-persistent NullHandler; diagnostic exception details are not written to Quillora log files.
 - Self-repair clears only the application-owned temporary directory. It does not delete source PDFs or files in user-selected output folders.
-- WebDAV sharing remains an explicit user-initiated feature; it is not used by background processing or startup.
 - Windows, antivirus, backup, indexing and third-party applications may independently retain copies or metadata outside Quillora's control.
