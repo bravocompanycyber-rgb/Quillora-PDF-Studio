@@ -21,6 +21,29 @@ def pdfa_converter_status():
     return (bundled_executable("ghostscript", "bin", "gswin64c.exe") or shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs"))
 
 
+
+def pdfa_conversion_capabilities():
+    """Describe conversion and validation coverage without conflating them."""
+    return {
+        "converter": "Ghostscript",
+        "converter_available": bool(pdfa_converter_status()),
+        "conversion_profiles": ["1b", "2b", "3b"],
+        "validation_profiles": [
+            "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u",
+            "4", "4e", "4f",
+        ],
+        "not_yet_convertible": [
+            "1a", "2a", "2u", "3a", "3u", "4", "4e", "4f",
+        ],
+        "note": (
+            "veraPDF validates conformance; it does not convert documents. "
+            "PDF/A level A requires semantic structure and accessibility, "
+            "level U requires reliable Unicode mapping, and PDF/A-4 requires "
+            "a PDF 2.0-aware conversion engine. Unsupported profiles are not "
+            "advertised as convertible."
+        ),
+    }
+
 def convert_to_pdfa(source, output, icc_profile, profile="2b", timeout=300):
     source = validate_input_file(source, suffixes=(".pdf",))
     destination = validate_destination(source, output)
