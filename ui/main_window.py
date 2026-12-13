@@ -1339,14 +1339,31 @@ class MainWindow(QMainWindow):
         if not profiles:
             QMessageBox.warning(
                 self, "PDF/A conversion unavailable",
-                "No supported PDF/A converter is bundled. Reinstall Quillora to restore its portable engines."
+                "No supported PDF/A converter is installed. The base package supports "
+                "PDF/A-1b/2b/3b when a compatible converter is bundled."
             )
             return
 
-        # FynePDF embeds its own output intent and needs no external ICC file.
-        # Only the Ghostscript fallback requires an ICC profile from the user.
+        profile, accepted = QInputDialog.getItem(
+            self, "PDF/A conversion", "Target profile:", profiles, 0, False
+        )
+        if not accepted:
+            return
+
+        pdfua = False
+        if profile in {"2a", "3a"}:
+            pdfua = QMessageBox.question(
+                self, "PDF/UA-1 accessibility",
+                "Also request PDF/UA-1 dual conformance? Quillora will validate both "
+                "profiles, but automatically inferred semantics still require human review.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            ) == QMessageBox.StandardButton.Yes
+
+        # The A/U engine supplies its own ICC/font pipeline. Only the legacy
+        # Ghostscript B-level fallback requires a user-selected ICC profile.
         icc = None
-        if not bundled_fynepdf_cli():
+        if profile in {"1b", "2b", "3b"} and not bundled_fynepdf_cli():
             icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
             if icc:
                 use_default = QMessageBox.question(
@@ -1368,53 +1385,28 @@ class MainWindow(QMainWindow):
             if not icc:
                 return
 
-        profile, accepted = QInputDialog.getItem(
-            self, "PDF/A conversion", "Target profile:", profiles, 0, False
-        )
-        if not accepted:
-            return
         output = self.save_pdf("Save PDF/A copy")
-        if output:
-            def show(result):
-                details = ""
-                engine_result = result.get("engine_result") or {}
-                if engine_result.get("problems"):
-                    details = "\n\nConverter notes:\n" + "\n".join(
-                        str(item) for item in engine_result["problems"][:12]
-                    )
-                QMessageBox.information(
-                    self, "PDF/A conversion",
-                    f"Created: {result['path']}\nTarget: {result['profile']}\n"
-                    f"Conformance verified: {result['conformant']}\n\n"
-                    f"{result['message']}\n{result.get('validation_error') or ''}{details}"
-                )
-            self.run_job(
-                lambda: convert_to_pdfa(source, output, icc, profile), show,
-                "Converting PDF to archival format"
-            )
-
-    def remediate_pdfua_metadata_ui(self):
-        source = self.choose_pdf("Select PDF for metadata remediation")
-        if not source:
-            return
-        title, accepted = QInputDialog.getText(self, "Accessibility metadata", "Meaningful document title:")
-        if not accepted or not title.strip():
-            return
-        language, accepted = QInputDialog.getText(self, "Accessibility metadata", "Primary language (BCP 47, e.g. en-US or sw-KE):")
-        if not accepted or not language.strip():
-            return
-        output = self.save_pdf("Save metadata-remediated PDF")
         if not output:
             return
+
         def show(result):
+            warnings = result.get("warnings") or []
+            details = "\\n".join(str(item) for item in warnings[:12])
             QMessageBox.information(
-                self, "Metadata updated",
-                f"Output: {result['path']}\nTitle: {result['title']}\nLanguage: {result['language']}\n\n"
-                "This only fixes document title and language metadata. It does not create semantic tags or prove PDF/UA conformance. "
-                "Run accessibility preflight and complete the remaining checklist."
+                self, "PDF/A conversion",
+                f"Created: {result['path']}\\nTarget: {result['profile']}\\n"
+                f"PDF/UA-1 requested: {result.get('pdfua_requested', False)}\\n"
+                f"Conformance verified: {result.get('conformant', False)}\\n"
+                f"Author review required: {result.get('review_required', False)}\\n\\n"
+                f"{result.get('message', '')}\\n{details}"
             )
-        self.run_job(lambda: remediate_pdfua_metadata(source, output, title, language),
-                     show, "Remediating PDF accessibility metadata")
+
+        self.run_job(
+            lambda: convert_to_pdfa(
+                source, output, icc, profile, pdfua=pdfua,
+            ),
+            show, "Converting PDF to archival format",
+        )
 
     def pdfua_preflight(self):
         source = self.choose_pdf("Select PDF for accessibility preflight")
