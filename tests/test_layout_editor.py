@@ -217,3 +217,48 @@ def test_text_replacement_refuses_nonuniform_artwork_background(tmp_path):
     with pytest.raises(ValueError, match="non-uniform background"):
         replace_text_with_style(source, output, "Original title", "New title")
     assert not output.exists()
+
+
+
+def test_image_placement_replacement_refuses_overlapping_text(tmp_path):
+    import fitz
+    from PIL import Image
+    import pytest
+    from core.layout_editor import replace_image_placement
+
+    image_path = tmp_path / "picture.png"
+    Image.new("RGB", (120, 80), (180, 100, 80)).save(image_path)
+    source = tmp_path / "source.pdf"
+    output = tmp_path / "output.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=400, height=300)
+    page.insert_image(fitz.Rect(80, 80, 280, 220), filename=str(image_path))
+    page.insert_text((100, 140), "Text over image")
+    doc.save(source)
+    doc.close()
+
+    with pytest.raises(ValueError, match="overlaps selectable text"):
+        replace_image_placement(source, output, 0, 0, image_path)
+    assert not output.exists()
+
+
+def test_image_placement_replacement_refuses_overlapping_vector_artwork(tmp_path):
+    import fitz
+    from PIL import Image
+    import pytest
+    from core.layout_editor import replace_image_placement
+
+    image_path = tmp_path / "picture.png"
+    Image.new("RGB", (120, 80), (180, 100, 80)).save(image_path)
+    source = tmp_path / "source.pdf"
+    output = tmp_path / "output.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=400, height=300)
+    page.insert_image(fitz.Rect(80, 80, 280, 220), filename=str(image_path))
+    page.draw_rect(fitz.Rect(90, 90, 270, 210), color=(0, 0, 0), width=1)
+    doc.save(source)
+    doc.close()
+
+    with pytest.raises(ValueError, match="overlaps vector artwork"):
+        replace_image_placement(source, output, 0, 0, image_path)
+    assert not output.exists()
