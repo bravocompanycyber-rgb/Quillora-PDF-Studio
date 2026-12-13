@@ -1323,6 +1323,11 @@ class MainWindow(QMainWindow):
                     f"  Integrity: {'PASS' if item['intact'] else 'FAIL'}",
                     f"  Cryptographic validity: {'PASS' if item['cryptographically_valid'] else 'FAIL'}",
                     f"  Certificate trusted: {'YES' if item['trusted'] else 'NOT ESTABLISHED'}",
+                    f"  RFC 3161 timestamp: {'PRESENT' if item.get('timestamp_present') else 'NOT PRESENT'}",
+                    f"  Timestamp integrity: {item.get('timestamp_intact') if item.get('timestamp_present') else 'N/A'}",
+                    f"  Timestamp valid: {item.get('timestamp_valid') if item.get('timestamp_present') else 'N/A'}",
+                    f"  Timestamp trusted: {item.get('timestamp_trusted') if item.get('timestamp_present') else 'N/A'}",
+                    f"  Timestamp details: {item.get('timestamp_summary', '')}",
                     f"  Details: {item['summary']}", ""])
             if not report["signatures"]:
                 lines.append("No embedded digital signatures were found.")
