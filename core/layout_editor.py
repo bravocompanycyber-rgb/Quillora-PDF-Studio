@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from collections import Counter
 
 import fitz
 
@@ -42,6 +43,35 @@ def _embedded_font_for_span(doc, page, span, replacement_text=''):
         except Exception:
             continue
     return None, None
+
+
+def _solid_background_colour(page, rect, minimum_ratio=0.62):
+    """Estimate a nearby flat fill; reject image/gradient backgrounds conservatively."""
+    sample_rect = (fitz.Rect(rect) + (-3, -2, 3, 2)) & page.rect
+    pix = page.get_pixmap(clip=sample_rect, matrix=fitz.Matrix(2, 2), alpha=False)
+    if pix.n < 3 or pix.width * pix.height < 16:
+        raise ValueError("The text background is too small to reconstruct safely.")
+    raw = pix.samples
+    counts = Counter()
+    totals = {}
+    for offset in range(0, len(raw), pix.n):
+        rgb = tuple(raw[offset + channel] for channel in range(3))
+        bucket = tuple(channel // 16 for channel in rgb)
+        counts[bucket] += 1
+        if bucket not in totals:
+            totals[bucket] = [0, 0, 0, 0]
+        totals[bucket][0] += rgb[0]
+        totals[bucket][1] += rgb[1]
+        totals[bucket][2] += rgb[2]
+        totals[bucket][3] += 1
+    bucket, count = counts.most_common(1)[0]
+    if count / (pix.width * pix.height) < minimum_ratio:
+        raise ValueError(
+            "The selected text is on a non-uniform background. "
+            "Automatic background reconstruction was refused to avoid damaging artwork."
+        )
+    sums = totals[bucket]
+    return tuple(round(sums[index] / sums[3] / 255, 4) for index in range(3))
 
 
 def replace_text_with_style(source, output, old_text, new_text):
@@ -89,15 +119,17 @@ def replace_text_with_style(source, output, old_text, new_text):
                        ((colour >> 8) & 255) / 255,
                        (colour & 255) / 255)
                 font_alias, font_buffer = _embedded_font_for_span(doc, page, span, new_text)
+                background = _solid_background_colour(page, match)
                 plans.append((match, line_rect, size, rgb, _standard_font(span),
-                              font_alias, font_buffer))
+                              font_alias, font_buffer, background))
 
-            for rect, *_ in plans:
-                page.add_redact_annot(rect, fill=(1, 1, 1))
+            for rect, *plan_tail in plans:
+                background = plan_tail[-1]
+                page.add_redact_annot(rect, fill=background)
             page.apply_redactions(images=0, graphics=0, text=0)
             page = doc.reload_page(page)
 
-            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer in plans:
+            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer, background in plans:
                 right_edge = max(rect.x1, line_rect.x1)
                 available_width = max(4, page.rect.x1 - 12 - rect.x0)
                 width = min(
