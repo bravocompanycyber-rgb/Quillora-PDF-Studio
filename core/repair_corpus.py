@@ -44,9 +44,11 @@ def run_repair_corpus(folder, report_path=None, timeout=300):
     with tempfile.TemporaryDirectory(prefix="quillora-repair-corpus-") as work:
         workdir = Path(work)
         for index, source in enumerate(sources, start=1):
+            with source.open("rb") as source_stream:
+                source_digest = hashlib.file_digest(source_stream, "sha256").hexdigest()
             entry = {
                 "file": source.name,
-                "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                "source_sha256": source_digest,
                 "source_bytes": source.stat().st_size,
                 "status": "failed",
                 "source_pages": None,
@@ -102,11 +104,19 @@ def run_repair_corpus(folder, report_path=None, timeout=300):
         if target in sources:
             raise ValueError("The report destination cannot overwrite a source PDF.")
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".tmp")
+        if target.is_symlink():
+            raise ValueError("The report destination cannot be a symbolic link.")
+        temporary = None
         try:
-            temporary.write_text(json.dumps(report, indent=2), encoding="utf-8")
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=target.parent,
+                prefix=".quillora-report-", suffix=".tmp", delete=False
+            ) as stream:
+                temporary = Path(stream.name)
+                json.dump(report, stream, indent=2)
             temporary.replace(target)
         finally:
-            temporary.unlink(missing_ok=True)
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
         report["report_path"] = str(target)
     return report
