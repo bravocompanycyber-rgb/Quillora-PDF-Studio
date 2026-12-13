@@ -31,7 +31,7 @@ def test_all_sections_are_scrollable_and_cards_keep_readable_height(app):
         page = window.stack.widget(index)
         assert isinstance(page, QScrollArea)
         assert page.widgetResizable()
-        assert page.verticalScrollBarPolicy() == page.verticalScrollBarPolicy().ScrollBarAsNeeded
+        assert page.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"
     window.show_page(2)
     assert window.stack.currentWidget().widget().minimumSizeHint().height() > 0
     window.close()
