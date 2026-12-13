@@ -925,7 +925,7 @@ class MainWindow(QMainWindow):
             lines = [f"Recovered: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
             lines.extend(Path(path).name for path in good[:15])
             lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
-            QMessageBox.information(self, "Batch recovery report", "\\n".join(lines))
+            QMessageBox.information(self, "Batch recovery report", "\n".join(lines))
         self.run_job(work, report, "Batch PDF recovery")
 
     def batch_fill_forms(self):
@@ -976,7 +976,7 @@ class MainWindow(QMainWindow):
             lines = [f"Filled: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
             lines.extend(f"{Path(path).name}: {count} field(s)" for path, count in good[:15])
             lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
-            QMessageBox.information(self, "Batch form-filling report", "\\n".join(lines))
+            QMessageBox.information(self, "Batch form-filling report", "\n".join(lines))
         self.run_job(work, report, "Batch form filling")
 
     def system_self_check(self):
@@ -1109,11 +1109,11 @@ class MainWindow(QMainWindow):
             return
         def show(result):
             QMessageBox.information(self, "Image compression report",
-                f"Images optimized: {result['images_processed']}\\n"
-                f"Images skipped: {result['images_skipped']}\\n"
-                f"Original: {result['before_bytes']:,} bytes\\n"
-                f"Output: {result['after_bytes']:,} bytes\\n"
-                f"Reduction: {result['reduction_percent']:.2f}%\\n\\n{result['message']}")
+                f"Images optimized: {result['images_processed']}\n"
+                f"Images skipped: {result['images_skipped']}\n"
+                f"Original: {result['before_bytes']:,} bytes\n"
+                f"Output: {result['after_bytes']:,} bytes\n"
+                f"Reduction: {result['reduction_percent']:.2f}%\n\n{result['message']}")
         self.run_job(lambda: SmartPDF.compress_images(source, output, quality, dimension),
                      show, "Optimizing embedded images")
 
@@ -1134,7 +1134,7 @@ class MainWindow(QMainWindow):
             ]
             for item in result["changes"][:40]:
                 lines.append(f"Page {item['page']}: {item['status']} ({item['changed_percent']:.3f}% changed)")
-            QMessageBox.information(self, "Visual comparison report", "\\n".join(lines)[:12000])
+            QMessageBox.information(self, "Visual comparison report", "\n".join(lines)[:12000])
         self.run_job(lambda: SmartPDF.visual_compare(first, second, folder),
                      show, "Rendering and comparing PDF pages")
 
@@ -1391,14 +1391,14 @@ class MainWindow(QMainWindow):
 
         def show(result):
             warnings = result.get("warnings") or []
-            details = "\\n".join(str(item) for item in warnings[:12])
+            details = "\n".join(str(item) for item in warnings[:12])
             QMessageBox.information(
                 self, "PDF/A conversion",
-                f"Created: {result['path']}\\nTarget: {result['profile']}\\n"
-                f"PDF/UA-1 requested: {result.get('pdfua_requested', False)}\\n"
-                f"Conformance verified: {result.get('conformant', False)}\\n"
-                f"Author review required: {result.get('review_required', False)}\\n\\n"
-                f"{result.get('message', '')}\\n{details}"
+                f"Created: {result['path']}\nTarget: {result['profile']}\n"
+                f"PDF/UA-1 requested: {result.get('pdfua_requested', False)}\n"
+                f"Conformance verified: {result.get('conformant', False)}\n"
+                f"Author review required: {result.get('review_required', False)}\n\n"
+                f"{result.get('message', '')}\n{details}"
             )
 
         self.run_job(
@@ -1685,7 +1685,7 @@ class MainWindow(QMainWindow):
             return
         def show(metadata):
             lines = [f"{key}: {value}" for key, value in metadata.items() if value]
-            QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
+            QMessageBox.information(self, "PDF metadata", "\n".join(lines) or "No metadata is stored in this PDF.")
         self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
 
     def create_pdfua_from_office(self):
