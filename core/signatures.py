@@ -104,14 +104,29 @@ def verify_signatures(source, trust_certificates=None):
         reader = PdfFileReader(stream)
         for index, embedded in enumerate(reader.embedded_signatures, start=1):
             status = validate_pdf_signature(
-                embedded, signer_validation_context=context
+                embedded, signer_validation_context=context,
+                ts_validation_context=context,
             )
+            timestamp = getattr(status, "timestamp_validity", None)
             results.append({
                 "index": index,
                 "field_name": str(getattr(embedded, "field_name", "") or f"Signature {index}"),
                 "intact": bool(getattr(status, "intact", False)),
                 "cryptographically_valid": bool(getattr(status, "valid", False)),
                 "trusted": bool(getattr(status, "trusted", False)),
+                "timestamp_present": timestamp is not None,
+                "timestamp_intact": (
+                    bool(getattr(timestamp, "intact", False)) if timestamp is not None else None
+                ),
+                "timestamp_valid": (
+                    bool(getattr(timestamp, "valid", False)) if timestamp is not None else None
+                ),
+                "timestamp_trusted": (
+                    bool(getattr(timestamp, "trusted", False)) if timestamp is not None else None
+                ),
+                "timestamp_summary": (
+                    str(getattr(timestamp, "summary", "")) if timestamp is not None else ""
+                ),
                 "summary": str(getattr(status, "summary", "")),
                 "bottom_line": bool(getattr(status, "bottom_line", False)),
             })
