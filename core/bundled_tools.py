@@ -63,6 +63,7 @@ def configure_bundled_tools() -> dict:
         VENDOR_DIR / "libreoffice" / "URE" / "lib",
         VENDOR_DIR / "java" / "bin",
         VENDOR_DIR / "java" / "bin" / "server",
+        VENDOR_DIR / "fynepdf-pdfa",
         Path(verapdf).parent if verapdf else VENDOR_DIR / "verapdf" / "bin",
     ]
     existing = [str(path) for path in directories if path.is_dir()]
@@ -120,6 +121,7 @@ def smoke_test_bundled_tools(timeout=25) -> list[dict]:
         ("LibreOffice conversion", "libreoffice", ["--version"], False),
         ("Java runtime", "java", ["-version"], False),
         ("veraPDF validator", "verapdf", ["--version"], True),
+        ("FynePDF PDF/A converter", "fynepdf_pdfa", ["--version"], False),
     )
     with tempfile.TemporaryDirectory(prefix="quillora-tool-check-") as profile:
         profile_path = Path(profile)
