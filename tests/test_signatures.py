@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-import fitz
+import pymupdf as fitz
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
