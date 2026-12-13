@@ -73,6 +73,31 @@ def _set_header_scope(doc: fitz.Document, xref: int, scope: str) -> None:
     doc.xref_set_key(xref, "A", f"<< /O /Table /Scope /{normalized} >>")
 
 
+def _set_header_id(doc: fitz.Document, xref: int, identifier: str) -> None:
+    if _require_element(doc, xref) != "TH":
+        raise ValueError("Table header IDs can only be assigned to TH elements.")
+    value = str(identifier).strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", value):
+        raise ValueError("Use a short, unique table header ID.")
+    doc.xref_set_key(xref, "ID", fitz.get_pdf_str(value))
+
+
+def _set_cell_headers(doc: fitz.Document, xref: int, header_ids) -> None:
+    if _require_element(doc, xref) != "TD":
+        raise ValueError("Header associations can only be assigned to TD data cells.")
+    if not isinstance(header_ids, list) or not header_ids or len(header_ids) > 32:
+        raise ValueError("Choose 1–32 associated table header IDs.")
+    normalized = []
+    for item in header_ids:
+        value = str(item).strip()
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", value):
+            raise ValueError("Each table header ID must be a valid short identifier.")
+        if value not in normalized:
+            normalized.append(value)
+    pdf_values = " ".join(fitz.get_pdf_str(value) for value in normalized)
+    doc.xref_set_key(xref, "A", "<< /O /Table /Headers [" + pdf_values + "] >>")
+
+
 def _reorder_direct_children(doc: fitz.Document, parent_xref, ordered_xrefs) -> None:
     parent = int(parent_xref)
     if parent <= 0 or parent >= doc.xref_length():
@@ -99,6 +124,8 @@ def edit_structure_tree(source, output, edits):
       set_actual_text: {action, xref, text} for any existing structure element
       set_language: {action, xref, language} for an existing structure element
       set_table_header_scope: {action, xref, scope} for TH
+      set_table_header_id: {action, xref, identifier} for TH
+      set_table_cell_headers: {action, xref, header_ids} for TD
       reorder_children: {action, parent_xref, ordered_xrefs}
 
     This does not create missing tags or infer semantics. It also cannot repair
@@ -129,6 +156,10 @@ def edit_structure_tree(source, output, edits):
                 _set_language(doc, int(edit["xref"]), edit.get("language", ""))
             elif action == "set_table_header_scope":
                 _set_header_scope(doc, int(edit["xref"]), edit.get("scope", ""))
+            elif action == "set_table_header_id":
+                _set_header_id(doc, int(edit["xref"]), edit.get("identifier", ""))
+            elif action == "set_table_cell_headers":
+                _set_cell_headers(doc, int(edit["xref"]), edit.get("header_ids", []))
             elif action == "reorder_children":
                 _reorder_direct_children(doc, edit["parent_xref"], edit["ordered_xrefs"])
             else:
