@@ -33,7 +33,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 | Cloud real-time co-editing | Not implemented: no live simultaneous editing, hosted identity/permissions service or conflict-free collaborative editor |
 | Visual/pixel PDF comparison | Implemented: renders corresponding pages, measures changed-pixel area and saves difference PNGs; inspect rendering noise |
 | Lossy image downsampling and JPEG recompression | Implemented as a separate workflow; smart compression compares verified lossless and optional lossy candidates and selects the smallest; skips soft-mask images and reports processed/skipped counts; review quality |
-| Batch jobs with per-file reports and cancellation | Implemented for batch PDF-to-image conversion and smart compression; cancellation stops before the next file and preserves completed outputs |
+| Batch jobs with per-file reports and cancellation | Implemented for PDF-to-image conversion, smart compression, PDF repair and form filling; cancellation stops before the next file and preserves completed outputs |
 | Automatic recovery from unreadable/corrupt PDFs | Best-effort only; no tool can guarantee recovery of every damaged file |
 | Office document round-trip editing | Partial: Office-to-PDF and PDF-to-DOCX are available; fidelity-guaranteed PDF-to-Office round trips are not |
 | Cloud collaboration and hosted e-sign workflows | Not included; Quillora is a local-only desktop application |
@@ -45,7 +45,7 @@ This matrix distinguishes implemented features from partial workflows and planne
 - Smart structural compression is lossless. Separate image compression is lossy and may reduce image clarity; images with transparency masks are skipped. Some PDFs are already optimized and may not shrink.
 - Text comparison only sees selectable text. It does not compare visual appearance, scanned text, images, handwriting or layout.
 - Style-aware text replacement covers the old searchable text area and approximates the source style. Original embedded fonts, kerning, text shaping and line wrapping are not guaranteed; review every edited page.
-- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together. Per-placement replacement removes the selected image painting operation from the output before inserting the replacement; other placements sharing the image remain. The source PDF is never modified.
+- Replacing an embedded image resource retains its placement geometry, but every use of a shared image xref is changed together. Per-placement replacement removes the selected image painting operation from the output before inserting the replacement; other placements sharing the image remain. It now refuses rotated/sheared images and placements overlapping text, vector artwork, annotations or other images rather than silently covering those elements. The source PDF is never modified.
 - Advanced form rules are stored as JSON in a PDF attachment. Quillora deliberately does not execute arbitrary PDF JavaScript. Supported operations include required/format/length/range/choice checks and sum/subtract/multiply/divide calculations.
 - Certificate signatures are cryptographic signatures, not a drawn signature. A mathematically intact signature can still be untrusted; configure trusted CA roots separately. Any post-signing modification may invalidate the signature.
 - Ghostscript conversion only targets PDF/A conformance level B for versions 1–3. Run veraPDF against the output; metadata alone is not proof of conformance.
