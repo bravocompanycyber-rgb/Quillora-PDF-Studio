@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-import fitz
+import pymupdf as fitz
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
 
