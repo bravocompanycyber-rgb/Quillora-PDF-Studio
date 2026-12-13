@@ -66,17 +66,23 @@ class ActionCard(QFrame):
     def __init__(self, icon_name, title, description, callback):
         super().__init__()
         self.setObjectName("Card")
+        self.setMinimumHeight(154)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(15, 14, 15, 14)
+        layout.setSpacing(7)
         icon = QLabel()
+        icon.setFixedSize(27, 27)
         icon.setPixmap(qta.icon(icon_name, color="#2868c7").pixmap(25, 25))
         heading = QLabel(title)
+        heading.setWordWrap(True)
         heading.setStyleSheet("font-size:12pt;font-weight:700;color:#172b46")
         detail = QLabel(description)
         detail.setObjectName("Muted")
         detail.setWordWrap(True)
+        detail.setMinimumHeight(34)
         action = QPushButton("Open tool  ›")
         action.setObjectName("Primary")
+        action.setMinimumHeight(36)
         action.clicked.connect(callback)
         layout.addWidget(icon)
         layout.addWidget(heading)
@@ -135,6 +141,8 @@ class MainWindow(QMainWindow):
         brand.setObjectName("Brand")
         sub = QLabel("PDF STUDIO  /  BRAVO COMPANY")
         sub.setObjectName("BrandSub")
+        sub.setWordWrap(True)
+        sub.setMinimumHeight(30)
         sl.addWidget(brand)
         sl.addWidget(sub)
         sl.addSpacing(25)
@@ -197,6 +205,16 @@ class MainWindow(QMainWindow):
         self.cancel_batch_button.clicked.connect(self.cancel_batch)
         self.statusBar().addPermanentWidget(self.cancel_batch_button)
 
+    def add_scroll_page(self, page):
+        """Add a vertically scrollable page so content is never squeezed to the window height."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setWidget(page)
+        self.stack.addWidget(scroll)
+
     def heading(self, title, subtitle):
         w = QWidget()
         l = QVBoxLayout(w)
@@ -251,7 +269,7 @@ class MainWindow(QMainWindow):
         self.recent.itemDoubleClicked.connect(lambda item: self.open_pdf(item.data(Qt.ItemDataRole.UserRole)))
         l.addWidget(self.recent)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _workspace(self):
         p = QWidget()
@@ -296,7 +314,7 @@ class MainWindow(QMainWindow):
         split.addWidget(scroll)
         split.setStretchFactor(1, 1)
         l.addWidget(split, 1)
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _tools(self):
         p = QWidget()
@@ -339,7 +357,7 @@ class MainWindow(QMainWindow):
             grid.addWidget(ActionCard(ico, title, desc, fn), i // 3, i % 3)
         l.addLayout(grid)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _ocr(self):
         p = QWidget()
@@ -364,7 +382,7 @@ class MainWindow(QMainWindow):
         b2.clicked.connect(self.image_ocr)
         l.addWidget(b2, 0, Qt.AlignmentFlag.AlignLeft)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
         self.refresh_ocr()
 
     def _batch(self):
@@ -376,7 +394,7 @@ class MainWindow(QMainWindow):
         l.addWidget(ActionCard("fa6s.file-circle-check", "Batch PDF recovery", "Repair a group of PDFs without modifying their originals.", self.batch_repair_pdfs))
         l.addWidget(ActionCard("fa6s.file-pen", "Batch form filling", "Apply one validated JSON field set to multiple PDF forms.", self.batch_fill_forms))
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _security(self):
         p = QWidget()
@@ -396,7 +414,7 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         l.addWidget(note)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _help(self):
         p = QWidget()
@@ -418,7 +436,7 @@ class MainWindow(QMainWindow):
         link.setIcon(qta.icon("fa6b.github", color="#2868c7"))
         link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/bravocompanycyber-rgb/Quillora-PDF-Studio")))
         l.addWidget(link, 0, Qt.AlignmentFlag.AlignLeft)
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def show_page(self, index):
         if 0 <= index < self.stack.count():
