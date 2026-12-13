@@ -114,3 +114,51 @@ def test_structure_inspector_returns_empty_for_untagged_pdf(tmp_path):
     doc.save(source)
     doc.close()
     assert inspect_structure_tree(source) == []
+
+
+
+def test_table_scope_edit_preserves_existing_header_attributes(tmp_path):
+    source, output = tmp_path / "table.pdf", tmp_path / "table-out.pdf"
+    root, _, _, header = tagged_pdf(source)
+    with fitz.open(source) as doc:
+        cell = doc.get_new_xref()
+        doc.update_object(cell, f"<< /Type /StructElem /S /TD /P {root} 0 R /K 3 >>")
+        kind, current = doc.xref_get_key(root, "K")
+        doc.xref_set_key(root, "K", current[:-1] + f" {cell} 0 R]")
+        doc.save(tmp_path / "expanded.pdf", garbage=0)
+    (tmp_path / "expanded.pdf").replace(source)
+    edit_structure_tree(source, output, [
+        {"action": "set_table_header_id", "xref": header, "identifier": "col-name"},
+        {"action": "set_table_cell_headers", "xref": cell, "header_ids": ["col-name"]},
+        {"action": "set_table_header_scope", "xref": header, "scope": "Column"},
+    ])
+    with fitz.open(output) as doc:
+        assert "col-name" in doc.xref_get_key(cell, "A")[1]
+        assert "/Scope/Column" in doc.xref_get_key(header, "A")[1]
+
+
+def test_table_cell_rejects_unknown_header_id(tmp_path):
+    source, output = tmp_path / "table.pdf", tmp_path / "out.pdf"
+    root, _, _, _ = tagged_pdf(source)
+    with fitz.open(source) as doc:
+        cell = doc.get_new_xref()
+        doc.update_object(cell, f"<< /Type /StructElem /S /TD /P {root} 0 R /K 3 >>")
+        kind, current = doc.xref_get_key(root, "K")
+        doc.xref_set_key(root, "K", current[:-1] + f" {cell} 0 R]")
+        doc.save(tmp_path / "expanded.pdf", garbage=0)
+    (tmp_path / "expanded.pdf").replace(source)
+    with pytest.raises(ValueError, match="Unknown table header ID"):
+        edit_structure_tree(source, output, [
+            {"action": "set_table_cell_headers", "xref": cell, "header_ids": ["missing"]}
+        ])
+    assert not output.exists()
+
+
+def test_duplicate_table_header_ids_are_rejected(tmp_path):
+    source, output = tmp_path / "table.pdf", tmp_path / "out.pdf"
+    _, _, _, header = tagged_pdf(source)
+    with pytest.raises(ValueError, match="unique"):
+        edit_structure_tree(source, output, [
+            {"action": "set_table_header_id", "xref": header, "identifier": "col-name"},
+            {"action": "set_table_header_id", "xref": header, "identifier": "col-name"},
+        ])
