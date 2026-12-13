@@ -78,13 +78,15 @@ def test_structure_editor_refuses_untagged_pdf(tmp_path):
 def test_table_header_ids_can_be_associated_with_data_cells(tmp_path):
     source, output = tmp_path / "table.pdf", tmp_path / "table-edited.pdf"
     root, _, _, header = tagged_pdf(source)
+    expanded = tmp_path / "table-expanded.pdf"
     with fitz.open(source) as doc:
         cell = doc.get_new_xref()
         doc.update_object(cell, f"<< /Type /StructElem /S /TD /P {root} 0 R /K 3 >>")
         kind, current = doc.xref_get_key(root, "K")
         assert kind == "array"
         doc.xref_set_key(root, "K", current[:-1] + f" {cell} 0 R]")
-        doc.save(source, incremental=False, garbage=0)
+        doc.save(expanded, garbage=0)
+    expanded.replace(source)
     edit_structure_tree(source, output, [
         {"action": "set_table_header_id", "xref": header, "identifier": "col-name"},
         {"action": "set_table_cell_headers", "xref": cell, "header_ids": ["col-name"]},
