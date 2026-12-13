@@ -1,6 +1,6 @@
 # Native tools, source development and optional services
 
-The portable Windows release bundles Tesseract OCR, Ghostscript and its default ICC profile, LibreOffice, Java and veraPDF in its application folder. End users do not need to install these tools separately. This guide applies mainly to source-code development and to optional services or user-provided credentials.
+The portable Windows release bundles Tesseract OCR, Ghostscript and its default ICC profile, LibreOffice, Java and veraPDF in its application folder. End users do not need to install these tools separately. This guide applies mainly to source-code development and user-provided signing certificates.
 
 | Tool or service | Needed for | Installation / setup |
 |---|---|---|
@@ -27,4 +27,4 @@ The export requests tagged PDF and PDF/UA options from bundled LibreOffice; it c
 
 ## Licensing reminder
 
-Review THIRD_PARTY_NOTICES.md before redistribution. PyMuPDF and Qt licensing choices must be resolved before proprietary or commercial distribution. Optional native tools have their own licences and redistribution terms; Quillora does not bundle them.
+Review THIRD_PARTY_NOTICES.md before redistribution. PyMuPDF and Qt licensing choices must be resolved before proprietary or commercial distribution. Bundled native tools retain their own licences and redistribution terms; review their notices before redistribution.
