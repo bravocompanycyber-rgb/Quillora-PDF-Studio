@@ -719,6 +719,6 @@ class SmartPDF:
     def external_validator_status():
         """Detect standards validators without claiming conformance."""
         return {
-            "veraPDF": (bundled_executable("verapdf", "bin", "verapdf.bat") or shutil.which("verapdf") or shutil.which("verapdf.bat")),
+            "veraPDF": (bundled_verapdf_cli() or shutil.which("verapdf") or shutil.which("verapdf.bat")),
             "notes": "Bundled in the portable release; source builds may provide veraPDF on PATH. Availability is not conformance.",
         }
