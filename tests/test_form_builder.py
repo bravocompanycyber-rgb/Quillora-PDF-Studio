@@ -68,3 +68,49 @@ def test_advanced_form_rejects_duplicate_names(tmp_path):
     ]}
     with pytest.raises(ValueError, match="unique"):
         create_advanced_form(source, output, data)
+
+
+
+def test_advanced_form_builder_supports_multiline_and_listbox_fields(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "extended-form.pdf"
+    make_pdf(source)
+    data = {
+        "fields": [
+            {
+                "name": "comments", "type": "multiline", "page": 1,
+                "rect": [40, 40, 300, 120], "required": True,
+                "max_length": 500, "font_size": 10,
+            },
+            {
+                "name": "department", "type": "listbox", "page": 1,
+                "rect": [40, 140, 240, 230],
+                "choices": ["Admissions", "Finance", "ICT"],
+                "default": "Finance", "read_only": True,
+            },
+        ],
+        "rules": [{"field": "comments", "required": True}],
+    }
+    result = create_advanced_form(source, output, data)
+    assert result["field_count"] == 2
+    with fitz.open(output) as doc:
+        widgets = {widget.field_name: widget for widget in doc[0].widgets()}
+        assert widgets["comments"].field_type == fitz.PDF_WIDGET_TYPE_TEXT
+        assert widgets["comments"].field_flags & fitz.PDF_TX_FIELD_IS_MULTILINE
+        assert widgets["comments"].text_maxlen == 500
+        assert widgets["department"].field_type == fitz.PDF_WIDGET_TYPE_LISTBOX
+        assert widgets["department"].choice_values == ["Admissions", "Finance", "ICT"]
+        assert widgets["department"].field_flags & fitz.PDF_FIELD_IS_READ_ONLY
+
+
+def test_advanced_form_builder_rejects_duplicate_choice_options(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "form.pdf"
+    make_pdf(source)
+    data = {
+        "fields": [{
+            "name": "department", "type": "listbox", "page": 1,
+            "rect": [40, 40, 240, 120], "choices": ["Finance", "Finance"],
+        }]
+    }
+    with pytest.raises(ValueError, match="unique options"):
+        create_advanced_form(source, output, data)
+    assert not output.exists()
