@@ -1132,8 +1132,9 @@ class MainWindow(QMainWindow):
             return
         confirm = QMessageBox.warning(
             self, "Review layout",
-            "This replaces searchable text using a white redaction area and a standard font. "
-            "It may change spacing and appearance. The source remains untouched; inspect the output.",
+            "Quillora attempts to reuse an embedded font and approximate the original style. "
+            "It reconstructs only uniform backgrounds and refuses textured or non-uniform artwork. "
+            "Shaping, kerning and line wrapping may change. The source remains untouched; inspect the output.",
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel
         )
