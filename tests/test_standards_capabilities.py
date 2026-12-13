@@ -87,7 +87,12 @@ def test_fynepdf_conversion_rejects_unreadable_engine_report(tmp_path, monkeypat
         convert_to_pdfa(source, tmp_path / "converted.pdf", None, "2b")
 
 
-def test_pdfa_conversion_rejects_unsupported_profiles():
+def test_pdfa_conversion_rejects_unsupported_profiles(tmp_path):
     import pytest
+    source = tmp_path / "source.pdf"
+    document = fitz.open()
+    document.new_page()
+    document.save(source)
+    document.close()
     with pytest.raises(ValueError, match="Supported conversion targets"):
-        convert_to_pdfa("missing.pdf", "output.pdf", None, "4")
+        convert_to_pdfa(source, tmp_path / "output.pdf", None, "4")
