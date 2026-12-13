@@ -27,7 +27,7 @@ from core.pdf_engine import PDFEngine
 from core.smart_tools import SmartPDF
 from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
-from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata
+from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata, pdfa_conversion_capabilities
 from core.accessibility_editor import inspect_structure_tree, edit_structure_tree
 from core.layout_editor import replace_text_with_style, replace_embedded_image, list_image_placements, replace_image_placement
 from core.annotations import add_highlight, add_note
@@ -1318,7 +1318,7 @@ class MainWindow(QMainWindow):
         if not icc:
             return
         profile, accepted = QInputDialog.getItem(
-            self, "PDF/A conversion", "Target profile:", ["2b", "1b", "3b"], 0, False
+            self, "PDF/A conversion", "Target profile:", pdfa_conversion_capabilities()["conversion_profiles"], 0, False
         )
         if not accepted:
             return
@@ -1327,9 +1327,9 @@ class MainWindow(QMainWindow):
             def show(result):
                 QMessageBox.information(
                     self, "PDF/A conversion",
-                    f"Created: {result['path']}\nTarget: {result['profile']}\n\n"
-                    "Conversion is not proof of conformance. Run the bundled PDF/A validator "
-                    "and review any reported failures."
+                    f"Created: {result['path']}\nTarget: {result['profile']}\n"
+                    f"Conformance verified: {result['conformant']}\n\n"
+                    f"{result['message']}\n{result.get('validation_error') or ''}"
                 )
             self.run_job(
                 lambda: convert_to_pdfa(source, output, icc, profile), show,
