@@ -1408,6 +1408,29 @@ class MainWindow(QMainWindow):
             show, "Converting PDF to archival format",
         )
 
+    def remediate_pdfua_metadata_ui(self):
+        source = self.choose_pdf("Select PDF for metadata remediation")
+        if not source:
+            return
+        title, accepted = QInputDialog.getText(self, "Accessibility metadata", "Meaningful document title:")
+        if not accepted or not title.strip():
+            return
+        language, accepted = QInputDialog.getText(self, "Accessibility metadata", "Primary language (BCP 47, e.g. en-US or sw-KE):")
+        if not accepted or not language.strip():
+            return
+        output = self.save_pdf("Save metadata-remediated PDF")
+        if not output:
+            return
+        def show(result):
+            QMessageBox.information(
+                self, "Metadata updated",
+                f"Output: {result['path']}\nTitle: {result['title']}\nLanguage: {result['language']}\n\n"
+                "This only fixes document title and language metadata. It does not create semantic tags or prove PDF/UA conformance. "
+                "Run accessibility preflight and complete the remaining checklist."
+            )
+        self.run_job(lambda: remediate_pdfua_metadata(source, output, title, language),
+                     show, "Remediating PDF accessibility metadata")
+
     def pdfua_preflight(self):
         source = self.choose_pdf("Select PDF for accessibility preflight")
         if not source:
