@@ -135,7 +135,10 @@ def test_advanced_form_builder_creates_radio_button_group(tmp_path):
         widgets = [w for w in doc[0].widgets() if w.field_name == "study_mode"]
         assert len(widgets) == 2
         assert all(w.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON for w in widgets)
+        # PyMuPDF 2.0+ must create a standards-compliant shared radio parent.
+        assert all(w.rb_parent is not None for w in widgets)
         assert any(w.field_value is True or w.field_value == "Online" for w in widgets)
+        assert sum(bool(w.field_value) for w in widgets) == 1
 
 
 def test_advanced_form_can_fill_and_verify_radio_group(tmp_path):
