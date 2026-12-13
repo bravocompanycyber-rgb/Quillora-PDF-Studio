@@ -52,7 +52,7 @@ This document defines the minimum evidence required before Quillora can be calle
 - Use per-job temporary directories, restrictive permissions where supported, atomic destination writes and cleanup on success/failure/cancellation.
 - Never overwrite source PDFs. Do not persist document history unless the user explicitly enables it.
 - Test malicious PDFs, decompression bombs, oversized images, path traversal names, symlink destinations, malformed ICC files and external converter timeouts.
-- Treat antivirus, OS indexing, backup and third-party software as outside the application's control.
+- Treat antivirus, OS indexing, backup and third-party software as outside the application's control. Deleting files or running SQLite secure-delete/VACUUM is not a guaranteed forensic erase on SSDs, snapshots or backups.
 
 ### 7. Portable Windows release
 - Build on clean Windows x64 runners for Python 3.11 and 3.12.
