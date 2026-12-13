@@ -13,7 +13,6 @@ The portable Windows package is built with the Python runtime and native utiliti
 - Windows 10 or Windows 11, 64-bit
 - Python 3.11 or 3.12, 64-bit, with the Python Launcher
 - Internet connection for first-time package installation
-- An HTTPS WebDAV server/account (optional) for remote sharing and review comments
 - Tesseract OCR is bundled in the portable release; source developers may install it separately
 
 ## Run from source (developer setup)
@@ -55,7 +54,7 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - Document health inspection, two-engine best-effort repair (PyMuPDF plus Ghostscript fallback), selectable-text comparison and rendered visual comparison with difference images
 - Style-aware searchable-text replacement (approximate font/size/colour), embedded image resource replacement, AcroForm creation/filling and JSON-driven multi-field forms with safe validation/calculation rules
 - PDF-to-editable-DOCX reconstruction and Office/ODF-to-PDF conversion and tagged PDF/UA candidate export through bundled LibreOffice
-- Optional HTTPS WebDAV shared workspace with OS-keyring credentials, ETag-protected uploads, downloads and shared review comments
+- Local-only document processing; no cloud workspace, uploads, telemetry or remote collaboration features
 - PKCS#12 certificate-backed PDF signing and signature integrity/trust verification
 - PDF/A-1b/2b/3b conversion through bundled Ghostscript plus bundled veraPDF validation; PDF/UA preflight, metadata repair and tagged PDF/UA candidate export from semantically structured Word/Writer files
 - AES-256 password-protected PDF output
@@ -65,11 +64,11 @@ The packaged application is created in dist\Quillora PDF Studio. Test it on a cl
 - Drag-and-drop PDF opening, page thumbnails and page reordering (recent-document history is disabled for privacy)
 - In-app Help & FAQ and Font Awesome vector icons
 
-See docs/FEATURE_MATRIX.md for feature coverage, docs/FAQ.md for troubleshooting, and docs/OPTIONAL_TOOLS.md for external dependencies and WebDAV setup.
+See docs/FEATURE_MATRIX.md for feature coverage, docs/FAQ.md for troubleshooting, and docs/OPTIONAL_TOOLS.md for bundled tools and local setup.
 
 ## Data and privacy
 
-Quillora processes PDFs locally and sends no telemetry. Documents are not uploaded automatically; WebDAV transfer occurs only after an explicit user action. Document names, file paths and processing history are not persisted. Legacy SQLite databases and sidecars are purged at startup where the operating system permits, and application log files are disabled and legacy logs purged. Quillora does not maintain a persistent document database or recent-file history. Generated files are written only to the destination you choose (the default output folder is Documents\\Quillora Output). Temporary processing files are cleaned up after operations, and the self-repair tool only cleans Quillora's own temporary directory. Windows, antivirus, backup software and other programs may independently index or copy files; keep sensitive documents in folders controlled by you.
+Quillora processes PDFs locally and sends no telemetry. Documents are never uploaded by Quillora; remote sharing features are not included in the desktop application. Document names, file paths and processing history are not persisted. Legacy SQLite databases and sidecars are purged at startup where the operating system permits, and application log files are disabled and legacy logs purged. Quillora does not maintain a persistent document database or recent-file history. Generated files are written only to the destination you choose (the default output folder is Documents\\Quillora Output). Temporary processing files are cleaned up after operations, and the self-repair tool only cleans Quillora's own temporary directory. Windows, antivirus, backup software and other programs may independently index or copy files; keep sensitive documents in folders controlled by you.
 
 ## OCR dependency
 
