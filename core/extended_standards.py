@@ -7,9 +7,7 @@ the requested profiles with veraPDF, and reports author-review requirements.
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
-
-from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+from core.safe_io import validate_destination, validate_input_file
 
 
 PDFTOPDFA_PROFILES = ("2a", "2u", "3a", "3u")
