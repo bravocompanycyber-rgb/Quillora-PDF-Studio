@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-import fitz
+import pymupdf as fitz
 
 from core.form_rules import calculate_form_values, validate_form_values
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
@@ -38,8 +38,11 @@ def create_advanced_form(source, output, template):
         raise ValueError("Every form field needs a unique, non-empty name.")
     widget_types = {
         "text": fitz.PDF_WIDGET_TYPE_TEXT,
+        "multiline": fitz.PDF_WIDGET_TYPE_TEXT,
         "checkbox": fitz.PDF_WIDGET_TYPE_CHECKBOX,
         "choice": fitz.PDF_WIDGET_TYPE_COMBOBOX,
+        "listbox": fitz.PDF_WIDGET_TYPE_LISTBOX,
+        "radio": fitz.PDF_WIDGET_TYPE_RADIOBUTTON,
     }
     with fitz.open(source) as doc:
         if doc.needs_pass:
@@ -51,22 +54,95 @@ def create_advanced_form(source, output, template):
             page_number = int(item.get("page", 1))
             if not 1 <= page_number <= len(doc):
                 raise ValueError(f"Page number out of range for field {item['name']}.")
+            page = doc[page_number - 1]
+            widget_name = str(item["name"]).strip()
+            if kind == "radio":
+                options = item.get("options") or []
+                if not isinstance(options, list) or not 2 <= len(options) <= 20:
+                    raise ValueError(f"Radio group {widget_name} needs 2–20 options.")
+                values = [str(option.get("value", "")).strip() for option in options]
+                if any(not value for value in values) or len(set(values)) != len(values):
+                    raise ValueError(f"Radio group {widget_name} needs unique, non-empty option values.")
+                selected = str(item.get("default", values[0]))
+                if selected not in values:
+                    raise ValueError(f"Default value for radio group {widget_name} must match an option.")
+                for option, value in zip(options, values):
+                    rect_values = option.get("rect")
+                    if not isinstance(rect_values, list) or len(rect_values) != 4:
+                        raise ValueError(f"Radio option {value} needs a four-number rect.")
+                    option_rect = fitz.Rect(*[float(v) for v in rect_values])
+                    if option_rect.is_empty or not page.rect.contains(option_rect):
+                        raise ValueError(f"Radio option {value} must fit inside page {page_number}.")
+                    radio = fitz.Widget()
+                    radio.field_name = widget_name
+                    radio.field_type = widget_types[kind]
+                    radio.rect = option_rect
+                    radio.field_label = str(option.get("label") or value)[:200]
+                    # PyMuPDF 2.0+ creates the shared parent field and
+                    # /Kids relationship when the same field name is reused.
+                    # Supplying the export/on-state value is mandatory; do not
+                    # manually set field_flags because that can interfere with
+                    # the engine's radio-group construction.
+                    radio.field_value = value
+                    page.add_widget(radio)
+                # All radio widgets share one logical field. Set the group value
+                # via the parent /V entry and each kid's /AS appearance state so
+                # exactly one option is selected after save/reload.
+                page = doc.reload_page(page)
+                radio_widgets = [
+                    radio for radio in (page.widgets() or [])
+                    if radio.field_name == widget_name
+                ]
+                if not radio_widgets:
+                    raise RuntimeError(f"Radio group '{widget_name}' was not created.")
+                parent_xref = radio_widgets[0].rb_parent
+                if parent_xref is None:
+                    raise RuntimeError(
+                        f"Radio group '{widget_name}' is missing a shared parent field."
+                    )
+                selected_found = False
+                for radio in radio_widgets:
+                    on_state = radio.on_state()
+                    if on_state is None:
+                        raise RuntimeError(
+                            f"Radio option in group '{widget_name}' has no on-state."
+                        )
+                    if str(on_state) == selected:
+                        doc.xref_set_key(radio.xref, "AS", f"/{on_state}")
+                        selected_found = True
+                    else:
+                        doc.xref_set_key(radio.xref, "AS", "/Off")
+                if not selected_found:
+                    raise RuntimeError(
+                        f"Radio option '{selected}' was not created correctly."
+                    )
+                doc.xref_set_key(parent_xref, "V", f"/{selected}")
+                continue
+
             rect_values = item.get("rect")
             if not isinstance(rect_values, list) or len(rect_values) != 4:
                 raise ValueError(f"Field {item['name']} needs a four-number rect.")
             rect = fitz.Rect(*[float(v) for v in rect_values])
-            page = doc[page_number - 1]
             if rect.is_empty or not page.rect.contains(rect):
                 raise ValueError(f"Field rectangle for {item['name']} must fit inside page {page_number}.")
             widget = fitz.Widget()
-            widget.field_name = str(item["name"]).strip()
+            widget.field_name = widget_name
             widget.field_type = widget_types[kind]
             widget.rect = rect
             widget.field_label = str(item.get("label") or item["name"])[:200]
-            if kind == "choice":
+            flags = 0
+            if item.get("required"):
+                flags |= fitz.PDF_FIELD_IS_REQUIRED
+            if item.get("read_only"):
+                flags |= fitz.PDF_FIELD_IS_READ_ONLY
+            if kind == "multiline":
+                flags |= fitz.PDF_TX_FIELD_IS_MULTILINE
+            if kind == "choice" and item.get("editable"):
+                flags |= fitz.PDF_CH_FIELD_IS_EDIT
+            if kind in {"choice", "listbox"}:
                 choices = [str(value) for value in item.get("choices", [])]
-                if not choices or len(choices) > 100:
-                    raise ValueError(f"Choice field {item['name']} needs 1–100 options.")
+                if len(choices) < 2 or len(choices) > 100 or len(set(choices)) != len(choices):
+                    raise ValueError(f"{kind.title()} field {item['name']} needs 2–100 unique options.")
                 widget.choice_values = choices
                 widget.field_value = str(item.get("default", choices[0]))
                 if widget.field_value not in choices:
@@ -75,7 +151,13 @@ def create_advanced_form(source, output, template):
                 widget.field_value = "Off"
             else:
                 widget.field_value = str(item.get("default", ""))[:4000]
-                widget.text_fontsize = max(6, min(24, float(item.get("font_size", 10))))
+                widget.text_fontsize = max(0, min(24, float(item.get("font_size", 10))))
+                if item.get("max_length") is not None:
+                    maximum = int(item["max_length"])
+                    if not 1 <= maximum <= 4000:
+                        raise ValueError(f"Maximum length for {item['name']} must be 1–4,000.")
+                    widget.text_maxlen = maximum
+            widget.field_flags = flags
             page.add_widget(widget)
         rules_payload = json.dumps(
             {"version": 1, "rules": rules, "calculations": calculations},

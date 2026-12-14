@@ -28,6 +28,7 @@ from core.smart_tools import SmartPDF
 from core.diagnostics import run_diagnostics, repair_local_environment
 from core.signatures import sign_pdf as certificate_sign_pdf, verify_signatures
 from core.standards import convert_to_pdfa, accessibility_preflight, remediate_pdfua_metadata, pdfa_conversion_capabilities
+from core.font_manager import inspect_pdf_fonts
 from core.accessibility_editor import inspect_structure_tree, edit_structure_tree
 from core.layout_editor import replace_text_with_style, replace_embedded_image, list_image_placements, replace_image_placement
 from core.annotations import add_highlight, add_note
@@ -41,10 +42,10 @@ STYLE = """
 QMainWindow{background:#f3f6fb}
 QWidget{font-family:'Segoe UI';font-size:10pt;color:#17263d}
 QFrame#Sidebar{background:#101d32;border:0}
-QLabel#Brand{color:#fff;font-size:22pt;font-weight:800;letter-spacing:1px}
-QLabel#BrandSub{color:#91a8c7;font-size:8pt;letter-spacing:2px}
-QLabel#PageTitle{font-size:23pt;font-weight:750;color:#14243b}
-QLabel#Muted{color:#718198}
+QLabel#Brand{color:#fff;font-size:18pt;font-weight:800;letter-spacing:0.5px;padding-right:4px}
+QLabel#BrandSub{color:#91a8c7;font-size:8pt;letter-spacing:0.5px;padding-right:4px}
+QLabel#PageTitle{font-size:20pt;font-weight:750;color:#14243b;padding-top:4px;padding-bottom:2px}
+QLabel#Muted{color:#718198;padding-bottom:4px}
 QPushButton{background:#fff;border:1px solid #dce5ef;border-radius:9px;padding:10px 13px;text-align:left}
 QPushButton:hover{background:#edf4ff;border-color:#9bbbe7}
 QPushButton#Primary{background:#2468d5;color:#fff;border:0;font-weight:700}
@@ -66,17 +67,23 @@ class ActionCard(QFrame):
     def __init__(self, icon_name, title, description, callback):
         super().__init__()
         self.setObjectName("Card")
+        self.setMinimumHeight(154)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(15, 14, 15, 14)
+        layout.setSpacing(7)
         icon = QLabel()
+        icon.setFixedSize(27, 27)
         icon.setPixmap(qta.icon(icon_name, color="#2868c7").pixmap(25, 25))
         heading = QLabel(title)
+        heading.setWordWrap(True)
         heading.setStyleSheet("font-size:12pt;font-weight:700;color:#172b46")
         detail = QLabel(description)
         detail.setObjectName("Muted")
         detail.setWordWrap(True)
+        detail.setMinimumHeight(34)
         action = QPushButton("Open tool  ›")
         action.setObjectName("Primary")
+        action.setMinimumHeight(36)
         action.clicked.connect(callback)
         layout.addWidget(icon)
         layout.addWidget(heading)
@@ -128,16 +135,20 @@ class MainWindow(QMainWindow):
 
         side = QFrame()
         side.setObjectName("Sidebar")
-        side.setFixedWidth(235)
+        side.setFixedWidth(250)
         sl = QVBoxLayout(side)
-        sl.setContentsMargins(17, 24, 17, 18)
+        sl.setContentsMargins(16, 22, 12, 18)
         brand = QLabel("QUILLORA")
         brand.setObjectName("Brand")
-        sub = QLabel("PDF STUDIO  /  BRAVO COMPANY")
+        brand.setWordWrap(True)
+        brand.setMinimumHeight(32)
+        sub = QLabel("PDF STUDIO / BRAVO COMPANY")
         sub.setObjectName("BrandSub")
+        sub.setWordWrap(True)
+        sub.setMinimumHeight(34)
         sl.addWidget(brand)
         sl.addWidget(sub)
-        sl.addSpacing(25)
+        sl.addSpacing(20)
         self.nav = []
         nav = [
             ("fa6s.house", "Overview"), ("fa6s.file-pdf", "PDF Workspace"),
@@ -162,7 +173,7 @@ class MainWindow(QMainWindow):
 
         content = QWidget()
         cl = QVBoxLayout(content)
-        cl.setContentsMargins(25, 20, 25, 18)
+        cl.setContentsMargins(28, 24, 28, 18)
         top = QHBoxLayout()
         self.crumb = QLabel("Overview")
         self.crumb.setStyleSheet("color:#718198;font-weight:600")
@@ -197,14 +208,38 @@ class MainWindow(QMainWindow):
         self.cancel_batch_button.clicked.connect(self.cancel_batch)
         self.statusBar().addPermanentWidget(self.cancel_batch_button)
 
+    def add_scroll_page(self, page):
+        """Add a vertically scrollable page so content is never squeezed to the window height."""
+        # Outer padding prevents title glyphs from being clipped by the scroll viewport.
+        if page.layout() is not None:
+            margins = page.layout().contentsMargins()
+            page.layout().setContentsMargins(
+                max(margins.left(), 4),
+                max(margins.top(), 8),
+                max(margins.right(), 4),
+                max(margins.bottom(), 12),
+            )
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setWidget(page)
+        self.stack.addWidget(scroll)
+
     def heading(self, title, subtitle):
         w = QWidget()
         l = QVBoxLayout(w)
-        l.setContentsMargins(0, 0, 0, 8)
+        l.setContentsMargins(0, 6, 0, 12)
+        l.setSpacing(4)
         h = QLabel(title)
         h.setObjectName("PageTitle")
+        h.setWordWrap(True)
+        h.setMinimumHeight(36)
         s = QLabel(subtitle)
         s.setObjectName("Muted")
+        s.setWordWrap(True)
+        s.setMinimumHeight(22)
         l.addWidget(h)
         l.addWidget(s)
         return w
@@ -251,7 +286,7 @@ class MainWindow(QMainWindow):
         self.recent.itemDoubleClicked.connect(lambda item: self.open_pdf(item.data(Qt.ItemDataRole.UserRole)))
         l.addWidget(self.recent)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _workspace(self):
         p = QWidget()
@@ -296,7 +331,7 @@ class MainWindow(QMainWindow):
         split.addWidget(scroll)
         split.setStretchFactor(1, 1)
         l.addWidget(split, 1)
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _tools(self):
         p = QWidget()
@@ -329,6 +364,7 @@ class MainWindow(QMainWindow):
             ("fa6s.highlighter", "Highlight area", "Add a review highlight to a page region.", self.highlight_pdf_area),
             ("fa6s.note-sticky", "Add note", "Attach a reviewer note to a page.", self.add_pdf_note),
             ("fa6s.pen-to-square", "Replace text", "Retain approximate original text style; inspect edited layout.", self.replace_pdf_text),
+            ("fa6s.font", "Inspect PDF fonts", "Show exact font names, embedded status, missing fonts and local fallback suggestions.", self.inspect_pdf_fonts_ui),
             ("fa6s.image", "Replace image placement", "Visually replace one image occurrence without changing other placements.", self.replace_pdf_image),
             ("fa6s.rectangle-list", "Create form field", "Add a basic fillable text, checkbox or choice field.", self.create_form_field),
             ("fa6s.list-check", "Advanced form builder", "Create multiple fields from a JSON layout and embed validation rules.", self.create_advanced_form_ui),
@@ -339,7 +375,7 @@ class MainWindow(QMainWindow):
             grid.addWidget(ActionCard(ico, title, desc, fn), i // 3, i % 3)
         l.addLayout(grid)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _ocr(self):
         p = QWidget()
@@ -364,7 +400,7 @@ class MainWindow(QMainWindow):
         b2.clicked.connect(self.image_ocr)
         l.addWidget(b2, 0, Qt.AlignmentFlag.AlignLeft)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
         self.refresh_ocr()
 
     def _batch(self):
@@ -376,7 +412,7 @@ class MainWindow(QMainWindow):
         l.addWidget(ActionCard("fa6s.file-circle-check", "Batch PDF recovery", "Repair a group of PDFs without modifying their originals.", self.batch_repair_pdfs))
         l.addWidget(ActionCard("fa6s.file-pen", "Batch form filling", "Apply one validated JSON field set to multiple PDF forms.", self.batch_fill_forms))
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _security(self):
         p = QWidget()
@@ -396,7 +432,7 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         l.addWidget(note)
         l.addStretch()
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def _help(self):
         p = QWidget()
@@ -418,7 +454,7 @@ class MainWindow(QMainWindow):
         link.setIcon(qta.icon("fa6b.github", color="#2868c7"))
         link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/bravocompanycyber-rgb/Quillora-PDF-Studio")))
         l.addWidget(link, 0, Qt.AlignmentFlag.AlignLeft)
-        self.stack.addWidget(p)
+        self.add_scroll_page(p)
 
     def show_page(self, index):
         if 0 <= index < self.stack.count():
@@ -907,7 +943,7 @@ class MainWindow(QMainWindow):
             lines = [f"Recovered: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
             lines.extend(Path(path).name for path in good[:15])
             lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
-            QMessageBox.information(self, "Batch recovery report", "\\n".join(lines))
+            QMessageBox.information(self, "Batch recovery report", "\n".join(lines))
         self.run_job(work, report, "Batch PDF recovery")
 
     def batch_fill_forms(self):
@@ -958,7 +994,7 @@ class MainWindow(QMainWindow):
             lines = [f"Filled: {len(good)}", f"Failed: {len(bad)}", f"Cancelled: {cancelled}", ""]
             lines.extend(f"{Path(path).name}: {count} field(s)" for path, count in good[:15])
             lines.extend(f"{Path(path).name}: {error}" for path, error in bad[:10])
-            QMessageBox.information(self, "Batch form-filling report", "\\n".join(lines))
+            QMessageBox.information(self, "Batch form-filling report", "\n".join(lines))
         self.run_job(work, report, "Batch form filling")
 
     def system_self_check(self):
@@ -1091,11 +1127,11 @@ class MainWindow(QMainWindow):
             return
         def show(result):
             QMessageBox.information(self, "Image compression report",
-                f"Images optimized: {result['images_processed']}\\n"
-                f"Images skipped: {result['images_skipped']}\\n"
-                f"Original: {result['before_bytes']:,} bytes\\n"
-                f"Output: {result['after_bytes']:,} bytes\\n"
-                f"Reduction: {result['reduction_percent']:.2f}%\\n\\n{result['message']}")
+                f"Images optimized: {result['images_processed']}\n"
+                f"Images skipped: {result['images_skipped']}\n"
+                f"Original: {result['before_bytes']:,} bytes\n"
+                f"Output: {result['after_bytes']:,} bytes\n"
+                f"Reduction: {result['reduction_percent']:.2f}%\n\n{result['message']}")
         self.run_job(lambda: SmartPDF.compress_images(source, output, quality, dimension),
                      show, "Optimizing embedded images")
 
@@ -1116,9 +1152,53 @@ class MainWindow(QMainWindow):
             ]
             for item in result["changes"][:40]:
                 lines.append(f"Page {item['page']}: {item['status']} ({item['changed_percent']:.3f}% changed)")
-            QMessageBox.information(self, "Visual comparison report", "\\n".join(lines)[:12000])
+            QMessageBox.information(self, "Visual comparison report", "\n".join(lines)[:12000])
         self.run_job(lambda: SmartPDF.visual_compare(first, second, folder),
                      show, "Rendering and comparing PDF pages")
+
+    def inspect_pdf_fonts_ui(self):
+        source = self.choose_pdf("Inspect fonts in PDF")
+        if not source:
+            return
+
+        def show(report):
+            lines = [
+                f"Font files scanned: {report['font_files_scanned']}",
+                "Local fonts are rescanned each time this report is opened.",
+                "",
+            ]
+            for item in report["fonts"]:
+                pages = ", ".join(map(str, item["pages"][:30])) or "unknown"
+                lines.extend([
+                    f"PDF font: {item['pdf_font']}",
+                    f"Pages: {pages}",
+                    f"Status: {item['status'].upper()}",
+                ])
+                if item["status"] == "missing":
+                    lines.append("WARNING: Exact font is not embedded and was not found locally.")
+                    if item.get("fallback"):
+                        lines.append(
+                            f"Closest local candidate: {item['fallback']['family']} "
+                            f"({item['fallback']['path']})"
+                        )
+                    else:
+                        lines.append("No close local substitute was detected.")
+                elif item["status"] == "installed":
+                    lines.append("Exact family detected locally; replacement can use its installed font file.")
+                else:
+                    lines.append("Embedded font resource detected in the PDF.")
+                lines.append("")
+            if not report["fonts"]:
+                lines.append("No searchable text fonts were detected.")
+            text = "\\n".join(lines)
+            box = QMessageBox(self)
+            box.setWindowTitle("PDF font inventory")
+            box.setText(text[:14000])
+            box.setDetailedText(text)
+            box.setStandardButtons(QMessageBox.StandardButton.Ok)
+            box.exec()
+
+        self.run_job(lambda: inspect_pdf_fonts(source), show, "Inspecting embedded and installed fonts")
 
     def replace_pdf_text(self):
         source = self.choose_pdf("Select PDF to edit")
@@ -1130,6 +1210,25 @@ class MainWindow(QMainWindow):
         new, ok = QInputDialog.getText(self, "Replace searchable text", "Replacement text:")
         if not ok:
             return
+        font_report = inspect_pdf_fonts(source)
+        missing = [item for item in font_report["fonts"] if item["status"] == "missing"]
+        if missing:
+            summary = "\\n".join(
+                f"• {item['pdf_font']} (pages {', '.join(map(str, item['pages'][:8]))})"
+                for item in missing[:12]
+            )
+            answer = QMessageBox.warning(
+                self, "Missing PDF fonts detected",
+                "These exact fonts are neither embedded in the PDF nor installed on this computer:\\n\\n"
+                + summary
+                + "\\n\\nQuillora will rescan installed fonts and try the closest local match. "
+                  "If no usable match exists, it will use a built-in substitute. Text appearance may change. "
+                  "Install the exact licensed font and retry for best fidelity.",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Ok:
+                return
         confirm = QMessageBox.warning(
             self, "Review layout",
             "Quillora attempts to reuse an embedded font and approximate the original style. "
@@ -1270,11 +1369,28 @@ class MainWindow(QMainWindow):
         password, accepted = QInputDialog.getText(self, "Certificate password", "PFX/P12 password:", QLineEdit.EchoMode.Password)
         if not accepted:
             return
+        reason, accepted = QInputDialog.getText(self, "Signature details", "Reason for signing (optional):")
+        if not accepted:
+            return
+        location, accepted = QInputDialog.getText(self, "Signature details", "Signing location (optional):")
+        if not accepted:
+            return
+        timestamp_url, accepted = QInputDialog.getText(
+            self, "Trusted timestamp (optional)",
+            "RFC 3161 TSA HTTPS URL. This contacts the named external service; leave blank for offline signing:",
+        )
+        if not accepted:
+            return
         output = self.save_pdf("Save digitally signed PDF")
         if output:
-            self.run_job(lambda: certificate_sign_pdf(source, output, pfx, password),
-                         lambda result: self.done("Certificate signature created", result),
-                         "Signing PDF with certificate")
+            self.run_job(
+                lambda: certificate_sign_pdf(
+                    source, output, pfx, password, reason=reason or None,
+                    location=location or None, timestamp_url=timestamp_url or None,
+                ),
+                lambda result: self.done("Certificate signature created", result),
+                "Signing PDF with certificate",
+            )
 
     def verify_document_signatures(self):
         source = self.choose_pdf("Select PDF to verify")
@@ -1288,6 +1404,11 @@ class MainWindow(QMainWindow):
                     f"  Integrity: {'PASS' if item['intact'] else 'FAIL'}",
                     f"  Cryptographic validity: {'PASS' if item['cryptographically_valid'] else 'FAIL'}",
                     f"  Certificate trusted: {'YES' if item['trusted'] else 'NOT ESTABLISHED'}",
+                    f"  RFC 3161 timestamp: {'PRESENT' if item.get('timestamp_present') else 'NOT PRESENT'}",
+                    f"  Timestamp integrity: {item.get('timestamp_intact') if item.get('timestamp_present') else 'N/A'}",
+                    f"  Timestamp valid: {item.get('timestamp_valid') if item.get('timestamp_present') else 'N/A'}",
+                    f"  Timestamp trusted: {item.get('timestamp_trusted') if item.get('timestamp_present') else 'N/A'}",
+                    f"  Timestamp details: {item.get('timestamp_summary', '')}",
                     f"  Details: {item['summary']}", ""])
             if not report["signatures"]:
                 lines.append("No embedded digital signatures were found.")
@@ -1304,14 +1425,31 @@ class MainWindow(QMainWindow):
         if not profiles:
             QMessageBox.warning(
                 self, "PDF/A conversion unavailable",
-                "No supported PDF/A converter is bundled. Reinstall Quillora to restore its portable engines."
+                "No supported PDF/A converter is installed. The base package supports "
+                "PDF/A-1b/2b/3b when a compatible converter is bundled."
             )
             return
 
-        # FynePDF embeds its own output intent and needs no external ICC file.
-        # Only the Ghostscript fallback requires an ICC profile from the user.
+        profile, accepted = QInputDialog.getItem(
+            self, "PDF/A conversion", "Target profile:", profiles, 0, False
+        )
+        if not accepted:
+            return
+
+        pdfua = False
+        if profile in {"2a", "3a"}:
+            pdfua = QMessageBox.question(
+                self, "PDF/UA-1 accessibility",
+                "Also request PDF/UA-1 dual conformance? Quillora will validate both "
+                "profiles, but automatically inferred semantics still require human review.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            ) == QMessageBox.StandardButton.Yes
+
+        # The A/U engine supplies its own ICC/font pipeline. Only the legacy
+        # Ghostscript B-level fallback requires a user-selected ICC profile.
         icc = None
-        if not bundled_fynepdf_cli():
+        if profile in {"1b", "2b", "3b"} and not bundled_fynepdf_cli():
             icc = bundled_executable("ghostscript", "iccprofiles", "default_rgb.icc")
             if icc:
                 use_default = QMessageBox.question(
@@ -1333,30 +1471,28 @@ class MainWindow(QMainWindow):
             if not icc:
                 return
 
-        profile, accepted = QInputDialog.getItem(
-            self, "PDF/A conversion", "Target profile:", profiles, 0, False
-        )
-        if not accepted:
-            return
         output = self.save_pdf("Save PDF/A copy")
-        if output:
-            def show(result):
-                details = ""
-                engine_result = result.get("engine_result") or {}
-                if engine_result.get("problems"):
-                    details = "\n\nConverter notes:\n" + "\n".join(
-                        str(item) for item in engine_result["problems"][:12]
-                    )
-                QMessageBox.information(
-                    self, "PDF/A conversion",
-                    f"Created: {result['path']}\nTarget: {result['profile']}\n"
-                    f"Conformance verified: {result['conformant']}\n\n"
-                    f"{result['message']}\n{result.get('validation_error') or ''}{details}"
-                )
-            self.run_job(
-                lambda: convert_to_pdfa(source, output, icc, profile), show,
-                "Converting PDF to archival format"
+        if not output:
+            return
+
+        def show(result):
+            warnings = result.get("warnings") or []
+            details = "\n".join(str(item) for item in warnings[:12])
+            QMessageBox.information(
+                self, "PDF/A conversion",
+                f"Created: {result['path']}\nTarget: {result['profile']}\n"
+                f"PDF/UA-1 requested: {result.get('pdfua_requested', False)}\n"
+                f"Conformance verified: {result.get('conformant', False)}\n"
+                f"Author review required: {result.get('review_required', False)}\n\n"
+                f"{result.get('message', '')}\n{details}"
             )
+
+        self.run_job(
+            lambda: convert_to_pdfa(
+                source, output, icc, profile, pdfua=pdfua,
+            ),
+            show, "Converting PDF to archival format",
+        )
 
     def remediate_pdfua_metadata_ui(self):
         source = self.choose_pdf("Select PDF for metadata remediation")
@@ -1635,7 +1771,7 @@ class MainWindow(QMainWindow):
             return
         def show(metadata):
             lines = [f"{key}: {value}" for key, value in metadata.items() if value]
-            QMessageBox.information(self, "PDF metadata", "\\n".join(lines) or "No metadata is stored in this PDF.")
+            QMessageBox.information(self, "PDF metadata", "\n".join(lines) or "No metadata is stored in this PDF.")
         self.run_job(lambda: AdvancedPDF.get_metadata(source), show, "Reading metadata")
 
     def create_pdfua_from_office(self):

@@ -1,4 +1,4 @@
-import fitz
+import pymupdf as fitz
 import pytest
 
 from core.smart_tools import SmartPDF
@@ -250,9 +250,16 @@ def test_text_form_fill_enforces_field_maximum_length(tmp_path):
     with fitz.open(blank) as doc:
         page = doc[0]
         widget = next(page.widgets())
-        widget.text_maxlen = 4
-        widget.update()
+        # MaxLen lives on the field dictionary (parent), not only the widget annot.
+        parent = widget.rb_parent or widget.xref
+        parent_key = doc.xref_get_key(widget.xref, "Parent")
+        if parent_key[0] == "xref":
+            parent = int(parent_key[1].split()[0])
+        doc.xref_set_key(parent, "MaxLen", "4")
         doc.save(tmp_path / "limited.pdf")
+    with fitz.open(tmp_path / "limited.pdf") as check:
+        widget = next(check[0].widgets())
+        assert int(widget.text_maxlen or 0) == 4
     with pytest.raises(ValueError, match="character field limit"):
         SmartPDF.fill_form_fields(tmp_path / "limited.pdf", filled, {"short": "12345"})
     assert not filled.exists()

@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-import fitz
+import pymupdf as fitz
 from PIL import Image, ImageChops
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
@@ -569,10 +569,41 @@ class SmartPDF:
         with fitz.open(str(source)) as doc:
             if doc.needs_pass:
                 raise ValueError("Unlock the PDF before filling form fields.")
-            for page in doc:
+            pages = list(doc)
+            radio_groups = {}
+            for page in pages:
+                for widget in page.widgets() or []:
+                    if widget.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON:
+                        radio_groups.setdefault(widget.field_name or "", []).append(widget)
+            for name, widgets in radio_groups.items():
+                if name not in normalized:
+                    continue
+                selected_value = str(normalized[name])
+                states = {str(widget.on_state()) for widget in widgets if widget.on_state() is not None}
+                if selected_value not in states:
+                    raise ValueError(
+                        f"'{selected_value}' is not an allowed radio option for field '{name}'."
+                    )
+                parent_xref = next((widget.rb_parent for widget in widgets if widget.rb_parent), None)
+                for widget in widgets:
+                    on_state = widget.on_state()
+                    if str(on_state) == selected_value:
+                        widget.field_value = on_state
+                        if parent_xref is not None:
+                            doc.xref_set_key(widget.xref, "AS", f"/{on_state}")
+                    else:
+                        widget.field_value = "Off"
+                        doc.xref_set_key(widget.xref, "AS", "/Off")
+                    widget.update()
+                if parent_xref is not None:
+                    doc.xref_set_key(parent_xref, "V", f"/{selected_value}")
+                expected_types[name] = "radio"
+                updated.append(name)
+
+            for page in pages:
                 for widget in page.widgets() or []:
                     name = widget.field_name or ""
-                    if name not in normalized:
+                    if name not in normalized or widget.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON:
                         continue
                     value = normalized[name]
                     if widget.field_type == fitz.PDF_WIDGET_TYPE_TEXT:
@@ -580,6 +611,14 @@ class SmartPDF:
                         if len(text_value) > 10000:
                             raise ValueError(f"Value for '{name}' is too long.")
                         max_length = int(getattr(widget, "text_maxlen", 0) or 0)
+                        if not max_length:
+                            # MaxLen is stored on the field dictionary (parent).
+                            parent_key = doc.xref_get_key(widget.xref, "Parent")
+                            if parent_key[0] == "xref":
+                                parent_xref = int(parent_key[1].split()[0])
+                                max_key = doc.xref_get_key(parent_xref, "MaxLen")
+                                if max_key[0] == "int":
+                                    max_length = int(max_key[1])
                         if max_length and len(text_value) > max_length:
                             raise ValueError(
                                 f"Value for '{name}' exceeds its {max_length}-character field limit."
@@ -626,8 +665,17 @@ class SmartPDF:
                         raise RuntimeError("Filled form failed page-count verification.")
                     for check_page in check:
                         for item in check_page.widgets() or []:
-                            if item.field_name in normalized:
-                                persisted[item.field_name] = item.field_value
+                            name = item.field_name
+                            if name not in normalized:
+                                continue
+                            if item.field_type == fitz.PDF_WIDGET_TYPE_RADIOBUTTON:
+                                value = item.field_value
+                                if str(value) not in {"Off", "None", ""} and value is not False:
+                                    persisted[name] = value
+                                elif name not in persisted:
+                                    persisted[name] = value
+                            else:
+                                persisted[name] = item.field_value
                 for name, expected in normalized.items():
                     if name not in persisted:
                         raise RuntimeError(f"Filled field '{name}' was not preserved.")
@@ -641,6 +689,8 @@ class SmartPDF:
                         actual_checked = str(actual).casefold() not in {"off", "false", "0", ""}
                         if actual_checked != bool(expected):
                             raise RuntimeError(f"Checkbox '{name}' failed verification.")
+                    if kind == "radio" and str(actual) != str(expected):
+                        raise RuntimeError(f"Selected radio option for '{name}' failed verification.")
         return {"path": destination, "updated_fields": updated, "updated_count": len(updated)}
 
 
