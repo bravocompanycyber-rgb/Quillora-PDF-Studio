@@ -99,7 +99,19 @@ if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF CLI could not start." }
 
 # Configure the copied tools exactly as the portable application will.
 $env:JAVA_HOME = Join-Path $vendor "java"
-$env:TESSDATA_PREFIX = Join-Path $vendor "tesseract\tessdata"
+$tessdata = Join-Path $vendor "tesseract\tessdata"
+New-Item -ItemType Directory -Force -Path $tessdata | Out-Null
+$englishData = Join-Path $tessdata "eng.traineddata"
+if (!(Test-Path $englishData)) {
+    # Official Tesseract tessdata_fast model, pinned to a commit and verified.
+    $englishUrl = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/65727574dfcd264acbb0c3e07860e4e9e9b22185/eng.traineddata"
+    Invoke-WebRequest -Uri $englishUrl -OutFile $englishData
+}
+$englishHash = (Get-FileHash -Path $englishData -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($englishHash -ne "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2") {
+    throw "Tesseract English language data failed SHA-256 verification."
+}
+$env:TESSDATA_PREFIX = $tessdata
 $gsRootBundled = Join-Path $vendor "ghostscript"
 $env:GS_LIB = @(
     (Join-Path $gsRootBundled "lib"),
@@ -134,9 +146,9 @@ foreach ($path in $required) {
 
 & (Join-Path $vendor "tesseract\tesseract.exe") --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled Tesseract failed its startup check." }
-$langs = & (Join-Path $vendor "tesseract\tesseract.exe") --list-langs 2>&1
+$langs = & (Join-Path $vendor "tesseract\tesseract.exe") --list-langs --tessdata-dir $tessdata 2>&1
 if ($LASTEXITCODE -ne 0 -or ($langs -notmatch "(?m)^eng$")) {
-    throw "Bundled Tesseract English language data is unavailable."
+    throw "Bundled Tesseract English language data is unavailable or could not be loaded from $tessdata."
 }
 & (Join-Path $vendor "ghostscript\bin\gswin64c.exe") --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled Ghostscript failed its startup check." }

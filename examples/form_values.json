@@ -3,5 +3,8 @@
   "email": "ada@example.com",
   "age": "24",
   "course": "Diploma",
-  "consent": true
+  "consent": true,
+  "intake": "September",
+  "study_mode": "Campus",
+  "comments": "Please contact me by email."
 }

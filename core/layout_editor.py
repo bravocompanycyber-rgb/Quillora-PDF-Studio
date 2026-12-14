@@ -3,10 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 from collections import Counter
+import html
+import unicodedata
 
-import fitz
+import pymupdf as fitz
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
+from core.font_manager import resolve_installed_font
 
 
 def _standard_font(span):
@@ -43,6 +46,44 @@ def _embedded_font_for_span(doc, page, span, replacement_text=''):
         except Exception:
             continue
     return None, None
+
+
+def _requires_complex_shaping(text):
+    """Detect scripts that need HarfBuzz shaping or non-Latin font fallback."""
+    for character in str(text):
+        codepoint = ord(character)
+        bidi = unicodedata.bidirectional(character)
+        if bidi in {"R", "AL", "AN"} or unicodedata.combining(character):
+            return True
+        if codepoint > 0x024F:
+            return True
+    return False
+
+
+def _insert_replacement_text(page, rect, text, fontname, fontsize, colour, rtl=False):
+    """Insert complex-script text through Story/HarfBuzz, with safe fit checking."""
+    lines = str(text).replace("\\r\\n", "\\n").replace("\\r", "\\n").split("\\n")
+    markup = "<br/>".join(html.escape(line) for line in lines)
+    rgb = "#{:02x}{:02x}{:02x}".format(
+        *(max(0, min(255, round(channel * 255))) for channel in colour)
+    )
+    direction = "rtl" if rtl else "ltr"
+    alignment = "right" if rtl else "left"
+    css = (
+        "body { margin: 0; padding: 0; } "
+        f"p {{ margin: 0; padding: 0; color: {rgb}; direction: {direction}; "
+        f"text-align: {alignment}; font-family: sans-serif; font-size: {fontsize}pt; }}"
+    )
+    result = page.insert_htmlbox(
+        rect, f"<p>{markup}</p>", css=css, scale_low=0.75, overlay=True,
+    )
+    spare_height = result[0] if isinstance(result, tuple) else result
+    if spare_height < 0:
+        raise ValueError(
+            "The complex-script replacement does not fit in the available area. "
+            "Use shorter text or edit the source document."
+        )
+    return result
 
 
 def _solid_background_colour(page, rect, minimum_ratio=0.62):
@@ -118,18 +159,25 @@ def replace_text_with_style(source, output, old_text, new_text):
                 rgb = (((colour >> 16) & 255) / 255,
                        ((colour >> 8) & 255) / 255,
                        (colour & 255) / 255)
-                font_alias, font_buffer = _embedded_font_for_span(doc, page, span, new_text)
+                complex_shaping = _requires_complex_shaping(new_text)
+                font_alias, font_buffer = (
+                    (None, None) if complex_shaping
+                    else _embedded_font_for_span(doc, page, span, new_text)
+                )
+                installed_font = None
+                if not font_buffer and not complex_shaping and span.get("font"):
+                    installed_font = resolve_installed_font(span.get("font"))
                 background = _solid_background_colour(page, match)
                 plans.append((match, line_rect, size, rgb, _standard_font(span),
-                              font_alias, font_buffer, background))
+                              font_alias, font_buffer, installed_font, background, complex_shaping))
 
             for rect, *plan_tail in plans:
-                background = plan_tail[-1]
+                background = plan_tail[-2]
                 page.add_redact_annot(rect, fill=background)
             page.apply_redactions(images=0, graphics=0, text=0)
             page = doc.reload_page(page)
 
-            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer, background in plans:
+            for rect, line_rect, size, rgb, fallback_font, font_alias, font_buffer, installed_font, background, complex_shaping in plans:
                 right_edge = max(rect.x1, line_rect.x1)
                 available_width = max(4, page.rect.x1 - 12 - rect.x0)
                 width = min(
@@ -150,9 +198,27 @@ def replace_text_with_style(source, output, old_text, new_text):
                     except Exception:
                         fontname = fallback_font
 
+                if installed_font and installed_font.get("path"):
+                    try:
+                        page.insert_font(fontname="qinstalled", fontfile=installed_font["path"])
+                        fontname = "qinstalled"
+                    except Exception:
+                        installed_font = None
+
                 fitted = False
                 trial_size = size
-                while trial_size >= 5.25:
+                if complex_shaping:
+                    first_strong = next(
+                        (unicodedata.bidirectional(char) for char in new_text
+                         if unicodedata.bidirectional(char) in {"L", "R", "AL"}),
+                        "L",
+                    )
+                    _insert_replacement_text(
+                        page, expanded, new_text, fontname, trial_size, rgb,
+                        rtl=first_strong in {"R", "AL"},
+                    )
+                    fitted = True
+                while not fitted and trial_size >= 5.25:
                     spare = page.insert_textbox(
                         expanded, new_text, fontname=fontname,
                         fontsize=trial_size, color=rgb, align=0, overlay=True,
@@ -196,7 +262,9 @@ def replace_text_with_style(source, output, old_text, new_text):
     return {
         "path": destination,
         "replacements": replacements,
-        "note": "Embedded font reuse is attempted when the source PDF contains an extractable font. Review glyph appearance, backgrounds, spacing and line wrapping.",
+        "font_used": "embedded or installed" if any(plan[5] or plan[7] for plan in plans) else "built-in fallback",
+        "font_warning": "The exact source font was unavailable; Quillora used a built-in substitute. Glyph appearance and spacing may differ." if any(not plan[5] and not plan[6] and not plan[7] for plan in plans) else "",
+        "note": "Quillora checks embedded fonts first, then rescans installed local fonts, then uses a built-in substitute. Review glyph appearance, backgrounds, spacing and line wrapping.",
     }
 
 
@@ -244,13 +312,21 @@ def list_image_placements(source):
         if doc.needs_pass:
             raise ValueError("Unlock the PDF before inspecting images.")
         for page_number, page in enumerate(doc):
+            soft_masks = {
+                int(image[0]): int(image[1])
+                for image in (page.get_images(full=True) or [])
+                if len(image) > 1 and int(image[1] or 0) > 0
+            }
             for index, item in enumerate(page.get_image_info(xrefs=True)):
                 rect = fitz.Rect(item.get("bbox", (0, 0, 0, 0))) & page.rect
                 if rect.is_empty:
                     continue
+                xref = int(item.get("xref", 0))
                 placements.append({
                     "page": page_number + 1, "placement": index + 1,
-                    "xref": int(item.get("xref", 0)),
+                    "xref": xref,
+                    "soft_mask_xref": soft_masks.get(xref, 0),
+                    "has_soft_mask": xref in soft_masks,
                     "bbox": [round(value, 2) for value in rect],
                     "width": int(item.get("width", 0)),
                     "height": int(item.get("height", 0)),

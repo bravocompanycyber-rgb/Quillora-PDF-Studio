@@ -12,7 +12,7 @@ import subprocess
 import re
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 
 from core.safe_io import atomic_output_path, validate_destination, validate_input_file
 from core.bundled_tools import bundled_executable
@@ -31,30 +31,50 @@ def pdfa_converter_status():
 
 
 def pdfa_conversion_capabilities():
-    """Report only profiles supported by an installed converter."""
+    """Report only profiles supported by converters actually present."""
     from core.bundled_tools import bundled_fynepdf_cli
+    from core.extended_standards import (
+        PDFTOPDFA_PROFILES, extended_standards_available,
+    )
     fynepdf = bundled_fynepdf_cli()
     ghostscript = (
         bundled_executable("ghostscript", "bin", "gswin64c.exe")
         or shutil.which("gswin64c") or shutil.which("gswin32c") or shutil.which("gs")
     )
-    converter = "FynePDF (MIT)" if fynepdf else ("Ghostscript" if ghostscript else None)
+    extended = extended_standards_available()
+    base_profiles = ["1b", "2b", "3b"] if (fynepdf or ghostscript) else []
+    conversion_profiles = base_profiles + (
+        [profile for profile in PDFTOPDFA_PROFILES if profile not in base_profiles]
+        if extended else []
+    )
+    converters = []
+    if fynepdf:
+        converters.append("FynePDF (MIT)")
+    elif ghostscript:
+        converters.append("Ghostscript")
+    if extended:
+        converters.append("pdftopdfa (MPL-2.0-or-later)")
+    supported = set(conversion_profiles)
     return {
-        "converter": converter,
-        "converter_available": bool(fynepdf or ghostscript),
-        "conversion_profiles": ["1b", "2b", "3b"] if (fynepdf or ghostscript) else [],
+        "converter": ", ".join(converters) or None,
+        "converter_available": bool(conversion_profiles),
+        "extended_converter_available": extended,
+        "conversion_profiles": conversion_profiles,
+        "pdfua1_profiles": ["2a", "3a"] if extended else [],
         "validation_profiles": [
             "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u",
             "4", "4e", "4f",
         ],
         "not_yet_convertible": [
-            "1a", "2a", "2u", "3a", "3u", "4", "4e", "4f",
+            profile for profile in ["1a", "2a", "2u", "3a", "3u", "4", "4e", "4f"]
+            if profile not in supported
         ],
         "note": (
-            "FynePDF is preferred because it preserves existing document objects and "
-            "only marks output as PDF/A when its own checks pass. veraPDF independently "
-            "validates the output; it does not convert documents. PDF/A-a/u and PDF/A-4 "
-            "conversion are not offered."
+            "FynePDF/Ghostscript provide PDF/A-1b, 2b and 3b. When installed, "
+            "pdftopdfa additionally provides PDF/A-2a/2u and 3a/3u, and can request "
+            "PDF/UA-1 with 2a or 3a. All candidates are fail-closed against veraPDF; "
+            "level-A semantics still require author review. No supported free, "
+            "permissively licensed PDF/A-4 converter is currently integrated."
         ),
     }
 
@@ -89,11 +109,30 @@ def _validate_pdfa_output(destination, profile, engine_conforms, engine_result=N
     }
 
 
-def convert_to_pdfa(source, output, icc_profile=None, profile="2b", timeout=300):
+def convert_to_pdfa(
+    source, output, icc_profile=None, profile="2b", timeout=300, *,
+    pdfua=False, document_title=None, document_language=None,
+):
     source = validate_input_file(source, suffixes=(".pdf",))
     destination = validate_destination(source, output)
+    if profile in {"2a", "2u", "3a", "3u"}:
+        from core.extended_standards import convert_extended_pdfa
+        result = convert_extended_pdfa(
+            source, destination, profile, pdfua=pdfua,
+            document_title=document_title, document_language=document_language,
+        )
+        result["message"] = (
+            "The extended engine produced and validated the requested target. "
+            "Semantic accuracy still requires human accessibility review."
+            if result.get("conformant") else
+            "The engine did not establish conformance; do not treat this as a compliant file."
+        )
+        result["conformant"] = bool(result.get("conformant"))
+        return result
+    if pdfua:
+        raise ValueError("PDF/UA-1 requires the extended PDF/A-2a or PDF/A-3a workflow.")
     if profile not in {"1b", "2b", "3b"}:
-        raise ValueError("Supported conversion targets are PDF/A-1b, PDF/A-2b and PDF/A-3b.")
+        raise ValueError("Supported conversion targets are PDF/A-1b, 2b and 3b; with the optional extended engine, 2a/2u/3a/3u.")
     from core.bundled_tools import bundled_fynepdf_cli
     fynepdf = bundled_fynepdf_cli()
 

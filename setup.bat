@@ -1,54 +1,50 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Quillora PDF Studio - First Time Setup
+title Quillora PDF Studio - Installer
 
 echo.
 echo  QUILLORA PDF STUDIO
 echo  BRAVO COMPANY
 echo  --------------------------------------------
-echo  Installing only the application runtime.
-echo  Developer and test packages are not required.
+echo  Installing the self-contained Quillora application.
+echo  Python and native PDF engines are included in the release.
 echo.
 
-where py >nul 2>nul
-if errorlevel 1 (
-  echo Python 3.11 or 3.12 64-bit is required.
-  echo Install Python from https://www.python.org/downloads/windows/
-  echo Enable the Python Launcher during installation.
+set "SOURCE=%~dp0dist\Quillora PDF Studio"
+set "TARGET=%LOCALAPPDATA%\Programs\Quillora PDF Studio"
+
+if not exist "%SOURCE%\Quillora PDF Studio.exe" (
+  echo [ERROR] The self-contained Windows release files are not beside this installer.
+  echo.
+  echo This is the source-code checkout, not the customer release package.
+  echo Build the Windows portable release in GitHub Actions, then run this installer
+  echo from the extracted release folder. Customers do not install Python or engines.
   pause
   exit /b 1
 )
 
-if not exist ".venv\Scripts\python.exe" (
-  py -3.12 -m venv .venv 2>nul
-  if errorlevel 1 py -3.11 -m venv .venv
-  if errorlevel 1 (
-    echo Failed to create the virtual environment.
-    pause
-    exit /b 1
-  )
-)
-
-".venv\Scripts\python.exe" -m pip install --disable-pip-version-check --upgrade pip
+if not exist "%LOCALAPPDATA%\Programs" mkdir "%LOCALAPPDATA%\Programs"
+if exist "%TARGET%" rmdir /s /q "%TARGET%"
+xcopy "%SOURCE%" "%TARGET%" /E /I /H /Y >nul
 if errorlevel 1 goto failed
-".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt
-if errorlevel 1 goto failed
+if not exist "%TARGET%\Quillora PDF Studio.exe" goto failed
 
-".venv\Scripts\python.exe" -c "import fitz, PIL, pytesseract, qtawesome, docx, requests, keyring, pyhanko; from PySide6.QtWidgets import QApplication; print('Runtime libraries verified.')"
+set "SHORTCUT=%USERPROFILE%\Desktop\Quillora PDF Studio.lnk"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%SHORTCUT%'); $s.TargetPath='%TARGET%\Quillora PDF Studio.exe'; $s.WorkingDirectory='%TARGET%'; $s.Save()"
 if errorlevel 1 goto failed
 
 echo.
-echo Setup completed successfully.
-echo Optional: install Tesseract for OCR and LibreOffice for Office conversion.
-echo Ghostscript, an ICC profile and veraPDF are needed for PDF/A workflows.
-echo An HTTPS WebDAV account is needed for remote sharing.
-echo Use start.bat to launch Quillora.
-pause
+echo Installation completed.
+echo Quillora is installed at:
+echo %TARGET%
+echo.
+echo A desktop shortcut has been created.
+start "" "%TARGET%\Quillora PDF Studio.exe"
 exit /b 0
 
 :failed
 echo.
-echo Setup failed. Review the error above and check your internet connection.
+echo [ERROR] Installation did not complete. The extracted release was not changed.
 pause
 exit /b 1

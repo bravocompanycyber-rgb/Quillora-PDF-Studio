@@ -1,16 +1,180 @@
 {
   "fields": [
-    {"name": "applicant_name", "type": "text", "page": 1, "rect": [72, 120, 360, 148], "label": "Applicant full name", "font_size": 11},
-    {"name": "email", "type": "text", "page": 1, "rect": [72, 175, 360, 203], "label": "Email address", "font_size": 10},
-    {"name": "age", "type": "text", "page": 1, "rect": [72, 230, 160, 258], "label": "Age", "font_size": 10},
-    {"name": "course", "type": "choice", "page": 1, "rect": [72, 285, 360, 313], "label": "Course", "choices": ["Certificate", "Diploma", "Higher Diploma"], "default": "Certificate"},
-    {"name": "consent", "type": "checkbox", "page": 1, "rect": [72, 340, 92, 360], "label": "Applicant consent"}
+    {
+      "name": "applicant_name",
+      "type": "text",
+      "page": 1,
+      "rect": [
+        72,
+        120,
+        360,
+        148
+      ],
+      "label": "Applicant full name",
+      "font_size": 11
+    },
+    {
+      "name": "email",
+      "type": "text",
+      "page": 1,
+      "rect": [
+        72,
+        175,
+        360,
+        203
+      ],
+      "label": "Email address",
+      "font_size": 10
+    },
+    {
+      "name": "age",
+      "type": "text",
+      "page": 1,
+      "rect": [
+        72,
+        230,
+        160,
+        258
+      ],
+      "label": "Age",
+      "font_size": 10
+    },
+    {
+      "name": "course",
+      "type": "choice",
+      "page": 1,
+      "rect": [
+        72,
+        285,
+        360,
+        313
+      ],
+      "label": "Course",
+      "choices": [
+        "Certificate",
+        "Diploma",
+        "Higher Diploma"
+      ],
+      "default": "Certificate"
+    },
+    {
+      "name": "consent",
+      "type": "checkbox",
+      "page": 1,
+      "rect": [
+        72,
+        340,
+        92,
+        360
+      ],
+      "label": "Applicant consent"
+    },
+    {
+      "name": "intake",
+      "type": "listbox",
+      "page": 1,
+      "rect": [
+        380,
+        285,
+        520,
+        340
+      ],
+      "label": "Preferred intake",
+      "choices": [
+        "January",
+        "May",
+        "September"
+      ],
+      "default": "September"
+    },
+    {
+      "name": "study_mode",
+      "type": "radio",
+      "page": 1,
+      "label": "Study mode",
+      "default": "Campus",
+      "options": [
+        {
+          "value": "Campus",
+          "label": "Campus",
+          "rect": [
+            72,
+            470,
+            92,
+            490
+          ]
+        },
+        {
+          "value": "Online",
+          "label": "Online",
+          "rect": [
+            130,
+            470,
+            150,
+            490
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comments",
+      "type": "multiline",
+      "page": 1,
+      "rect": [
+        72,
+        510,
+        520,
+        590
+      ],
+      "label": "Additional comments",
+      "max_length": 500,
+      "font_size": 10
+    }
   ],
   "rules": [
-    {"field": "applicant_name", "required": true, "min_length": 2, "max_length": 120},
-    {"field": "email", "required": true, "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"},
-    {"field": "age", "required": true, "minimum": 18, "maximum": 100},
-    {"field": "course", "required": true, "choices": ["Certificate", "Diploma", "Higher Diploma"]}
+    {
+      "field": "applicant_name",
+      "required": true,
+      "min_length": 2,
+      "max_length": 120
+    },
+    {
+      "field": "email",
+      "required": true,
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    },
+    {
+      "field": "age",
+      "required": true,
+      "minimum": 18,
+      "maximum": 100
+    },
+    {
+      "field": "course",
+      "required": true,
+      "choices": [
+        "Certificate",
+        "Diploma",
+        "Higher Diploma"
+      ]
+    },
+    {
+      "field": "intake",
+      "required": true,
+      "choices": [
+        "January",
+        "May",
+        "September"
+      ]
+    },
+    {
+      "field": "study_mode",
+      "required": true,
+      "choices": [
+        "Campus",
+        "Online"
+      ]
+    }
   ],
   "calculations": []
 }

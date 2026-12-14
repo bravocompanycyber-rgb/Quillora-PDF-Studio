@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-import fitz
+import pymupdf as fitz
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -60,3 +60,36 @@ def test_signature_verification_reports_unsigned_pdf(tmp_path):
     doc.close()
     report = verify_signatures(source)
     assert report["signature_count"] == 0
+
+
+
+def test_signing_rejects_non_https_timestamp_authority(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "signed.pdf"
+    pfx, _ = make_certificate_files(tmp_path)
+    doc = fitz.open()
+    doc.new_page()
+    doc.save(source)
+    doc.close()
+    import pytest
+    with pytest.raises(ValueError, match="HTTPS URL"):
+        sign_pdf(
+            source, output, pfx, "test-password",
+            timestamp_url="http://tsa.example.test",
+        )
+    assert not output.exists()
+
+
+def test_signing_rejects_timestamp_url_with_embedded_credentials(tmp_path):
+    source, output = tmp_path / "source.pdf", tmp_path / "signed.pdf"
+    pfx, _ = make_certificate_files(tmp_path)
+    doc = fitz.open()
+    doc.new_page()
+    doc.save(source)
+    doc.close()
+    import pytest
+    with pytest.raises(ValueError, match="without embedded credentials"):
+        sign_pdf(
+            source, output, pfx, "test-password",
+            timestamp_url="https://user:secret@tsa.example.test",
+        )
+    assert not output.exists()

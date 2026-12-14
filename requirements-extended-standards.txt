@@ -1,0 +1,4 @@
+# Optional standards engine: free MPL-2.0-or-later; requires Python 3.12+
+# Provides PDF/A-2a/2u, PDF/A-3a/3u and PDF/UA-1 with PDF/A-2a/3a.
+# Does not provide PDF/A-4 conversion.
+pdftopdfa==0.10.3
