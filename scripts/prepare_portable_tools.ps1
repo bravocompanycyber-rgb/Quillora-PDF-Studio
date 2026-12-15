@@ -1,8 +1,30 @@
 $ErrorActionPreference = "Stop"
 
-$root = $env:GITHUB_WORKSPACE
+# CI sets GITHUB_WORKSPACE; local builds use the scripts parent folder.
+if ($env:GITHUB_WORKSPACE -and (Test-Path $env:GITHUB_WORKSPACE)) {
+    $root = $env:GITHUB_WORKSPACE
+} else {
+    $root = Split-Path -Parent $PSScriptRoot
+}
+if (-not $root) {
+    throw "Could not resolve Quillora repository root."
+}
+
 $vendor = Join-Path $root "vendor"
 New-Item -ItemType Directory -Force -Path $vendor | Out-Null
+Write-Host "Preparing portable tools under: $vendor"
+
+# Prefer a temp folder that works outside GitHub Actions.
+$work = if ($env:RUNNER_TEMP -and (Test-Path $env:RUNNER_TEMP)) { $env:RUNNER_TEMP } else { Join-Path $env:TEMP "quillora-tool-prep" }
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+function Ensure-Command($name) {
+    if (-not (Get-Command $name -ErrorAction SilentlyContinue)) {
+        throw "$name is required. Install Chocolatey first: https://chocolatey.org/install"
+    }
+}
+
+Ensure-Command choco
 
 # Build-time downloads only. The installed folders are copied into the portable
 # application; the end user's Windows installation is not modified.
@@ -32,17 +54,18 @@ if (!(Test-Path (Join-Path $officeSource "program\soffice.exe"))) {
 }
 Copy-Item $officeSource (Join-Path $vendor "libreoffice") -Recurse -Force
 
-# Download the portable Temurin JRE directly instead of relying on a
-# Chocolatey package/version pin that can disappear from the community feed.
-$javaZip = Join-Path $env:RUNNER_TEMP "temurin-21-jre.zip"
-$javaExtract = Join-Path $env:RUNNER_TEMP "temurin-21-jre"
+# Download the portable Temurin JRE directly.
+$javaZip = Join-Path $work "temurin-21-jre.zip"
+$javaExtract = Join-Path $work "temurin-21-jre"
 $javaTarget = Join-Path $vendor "java"
 Invoke-WebRequest -Uri "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse" -OutFile $javaZip
+if (Test-Path $javaExtract) { Remove-Item $javaExtract -Recurse -Force }
 Expand-Archive -Path $javaZip -DestinationPath $javaExtract -Force
 $jreRoot = Get-ChildItem $javaExtract -Directory | Select-Object -First 1
 if (!$jreRoot -or !(Test-Path (Join-Path $jreRoot.FullName "bin\java.exe"))) {
     throw "The downloaded Temurin 21 JRE archive did not contain bin\java.exe."
 }
+if (Test-Path $javaTarget) { Remove-Item $javaTarget -Recurse -Force }
 Copy-Item $jreRoot.FullName $javaTarget -Recurse -Force
 
 $javaBin = Join-Path $vendor "java\bin"
@@ -50,8 +73,8 @@ $env:JAVA_HOME = $javaTarget
 $env:PATH = "$javaBin;$env:PATH"
 
 # Install veraPDF unattended into the vendor folder, selecting the CLI only.
-$veraZip = Join-Path $env:RUNNER_TEMP "verapdf-installer.zip"
-$veraExtract = Join-Path $env:RUNNER_TEMP "verapdf-installer"
+$veraZip = Join-Path $work "verapdf-installer.zip"
+$veraExtract = Join-Path $work "verapdf-installer"
 if (Test-Path $veraExtract) { Remove-Item $veraExtract -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $veraExtract | Out-Null
 Invoke-WebRequest -Uri "https://software.verapdf.org/rel/1.30/verapdf-greenfield-1.30.2-installer.zip" -OutFile $veraZip
@@ -83,7 +106,7 @@ $xml = @"
   <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
 </AutomatedInstallation>
 "@
-$xmlPath = Join-Path $env:RUNNER_TEMP "verapdf-auto-install.xml"
+$xmlPath = Join-Path $work "verapdf-auto-install.xml"
 Set-Content -Path $xmlPath -Value $xml -Encoding UTF8
 if ($installer) {
     & $installer.FullName $xmlPath
@@ -97,7 +120,6 @@ if (!$veraCli) { throw "veraPDF CLI was not installed." }
 & $veraCli.FullName --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF CLI could not start." }
 
-# Configure the copied tools exactly as the portable application will.
 $env:JAVA_HOME = Join-Path $vendor "java"
 $env:TESSDATA_PREFIX = Join-Path $vendor "tesseract\tessdata"
 $gsRootBundled = Join-Path $vendor "ghostscript"
@@ -119,7 +141,6 @@ $toolPaths = @(
 )
 $env:PATH = (($toolPaths -join ";") + ";" + $env:PATH)
 
-# Confirm every bundled executable and profile before packaging.
 $required = @(
     (Join-Path $vendor "tesseract\tesseract.exe"),
     (Join-Path $vendor "libreoffice\program\soffice.exe"),
@@ -147,7 +168,9 @@ if ($LASTEXITCODE -ne 0) { throw "Bundled Java failed its startup check." }
 & $veraCli.FullName --version
 if ($LASTEXITCODE -ne 0) { throw "Bundled veraPDF failed its startup check." }
 
-# Add the free, MIT-licensed PDF/A converter. No trial binaries or watermarks.
-& (Join-Path $PSScriptRoot "install_free_pdf_engines.ps1")
+$freeEngines = Join-Path $PSScriptRoot "install_free_pdf_engines.ps1"
+if (Test-Path $freeEngines) {
+    & $freeEngines
+}
 
-Write-Host "Portable native tools prepared successfully."
+Write-Host "Portable native tools prepared successfully under $vendor"
