@@ -11,10 +11,10 @@ from core.feature_pack import (
     run_action_chain, keep_pages, drop_pages,
 )
 from ui.page_picker import PagePickerDialog
+from ui.redact_canvas import VisualRedactDialog
 
 
 class FeatureActionsMixin:
-    # ----- Premium UX helpers -------------------------------------------------
     def _install_shortcuts(self):
         from PySide6.QtGui import QShortcut, QKeySequence
         QShortcut(QKeySequence("Ctrl+O"), self, activated=self.open_pdf)
@@ -42,16 +42,12 @@ QLabel#Muted{color:#9aa8bc;padding-bottom:4px}
 QPushButton{background:#1a2433;border:1px solid #2c3a4f;border-radius:9px;padding:10px 13px;text-align:left;color:#e6edf7}
 QPushButton:hover{background:#243247;border-color:#4d6f9c}
 QPushButton#Primary{background:#2f6fed;color:#fff;border:0;font-weight:700}
-QPushButton#Primary:hover{background:#2558c7}
 QPushButton#Nav{background:transparent;border:0;color:#c5d0e0;padding:12px;text-align:left}
-QPushButton#Nav:hover{background:#162338;color:#fff}
 QPushButton#Nav:checked{background:#1d3354;color:#fff;border-left:3px solid #6ea5ff}
 QFrame#Card{background:#172232;border:1px solid #2a3b52;border-radius:13px}
 QListWidget{background:#172232;border:1px solid #2a3b52;border-radius:10px;padding:5px;color:#e6edf7}
-QListWidget::item:selected{background:#243b5c;color:#dce9ff}
-QTextBrowser{background:#172232;border:1px solid #2a3b52;border-radius:10px;padding:12px;color:#e6edf7}
-QProgressBar{border:0;border-radius:4px;background:#243247;max-height:7px}
-QProgressBar::chunk{background:#3d7cf0;border-radius:4px}
+QScrollBar:vertical{width:14px;background:#1a2433;border:1px solid #3a4d66;border-radius:6px;}
+QScrollBar::handle:vertical{background:#6ea5ff;min-height:36px;border-radius:5px;}
 QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
 """)
             self.statusBar().showMessage("Dark mode on  ·  Ctrl+D to toggle", 4000)
@@ -60,7 +56,7 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
             self.statusBar().showMessage("Light mode on  ·  Ctrl+D to toggle", 4000)
 
     def smart_redact_ui(self):
-        source = self.choose_pdf("Select PDF for smart redaction")
+        source = self.require_pdf("Select PDF for smart redaction")
         if not source:
             return
         terms, ok = QInputDialog.getText(self, "Smart redaction",
@@ -84,30 +80,22 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
                      "Applying smart redaction")
 
     def manual_redact_ui(self):
-        source = self.choose_pdf("Select PDF for manual redaction")
+        source = self.require_pdf("Select PDF for manual redaction")
         if not source:
             return
-        spec, ok = QInputDialog.getMultiLineText(
-            self, "Manual redaction regions",
-            "One region per line: page,x0,y0,x1,y1\n"
-            "Coordinates are PDF points from the top-left of the page.\n"
-            "Example:\n1,72,72,300,120\n2,100,400,400,460")
-        if not ok or not spec.strip():
+        start = int(getattr(self, "current_page", 0) or 0)
+        dialog = VisualRedactDialog(source, self, start_page=start)
+        if dialog.exec() != dialog.DialogCode.Accepted:
             return
-        regions = []
-        try:
-            for line in spec.splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                page, x0, y0, x1, y1 = [p.strip() for p in line.split(",")]
-                regions.append({"page": int(page), "rect": [float(x0), float(y0), float(x1), float(y1)]})
-        except Exception:
-            QMessageBox.warning(self, "Invalid regions", "Use lines like: 1,72,72,300,120")
+        regions = dialog.collected_regions()
+        if not regions:
             return
+        msg = (
+            "Permanently redact %d highlighted region(s) in a new copy?\n"
+            "Underlying content is removed — keep your original file."
+        ) % len(regions)
         confirm = QMessageBox.warning(
-            self, "Confirm permanent redaction",
-            f"Permanently redact {len(regions)} region(s) in a new copy?",
+            self, "Confirm permanent redaction", msg,
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel)
         if confirm != QMessageBox.StandardButton.Ok:
@@ -116,11 +104,11 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
         if not output:
             return
         self.run_job(lambda: redact_regions(source, output, regions),
-                     lambda r: self.done(f"Applied {r['regions_applied']} redaction(s)", r["output"]),
+                     lambda r: self.done("Applied %s redaction(s)" % r["regions_applied"], r["output"]),
                      "Applying manual redactions")
 
     def clean_for_email_ui(self):
-        source = self.choose_pdf("Select PDF to clean for email")
+        source = self.require_pdf("Select PDF to clean for email")
         if not source:
             return
         output = self.save_pdf("Save cleaned PDF")
@@ -131,13 +119,12 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
             QMessageBox.information(
                 self, "Clean for email",
                 f"Saved: {result['output']}\n"
-                f"Size: {result['bytes_before']:,} → {result['bytes_after']:,} bytes "
-                f"({mb:,} saved)\n"
+                f"Size: {result['bytes_before']:,} → {result['bytes_after']:,} bytes ({mb:,} saved)\n"
                 f"Document metadata stripped from the output copy.")
         self.run_job(lambda: clean_for_email(source, output), show, "Cleaning PDF for email")
 
     def safe_share_ui(self):
-        source = self.choose_pdf("Select PDF for safe share pack")
+        source = self.require_pdf("Select PDF for safe share pack")
         if not source:
             return
         output = self.save_pdf("Save safe-share PDF")
@@ -148,7 +135,7 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
                      "Building safe share pack")
 
     def watermark_preset_ui(self):
-        source = self.choose_pdf("Select PDF for watermark")
+        source = self.require_pdf("Select PDF for watermark")
         if not source:
             return
         names = list(WATERMARK_PRESETS.keys())
@@ -163,7 +150,7 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
                      "Applying watermark preset")
 
     def protect_permissions_ui(self):
-        source = self.choose_pdf("Select PDF to encrypt")
+        source = self.require_pdf("Select PDF to encrypt")
         if not source:
             return
         password, ok = QInputDialog.getText(
@@ -189,18 +176,13 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
             return
         self.run_job(
             lambda: protect_with_permissions(
-                source, output, password,
-                owner_password=owner or None,
-                allow_print=allow_print,
-                allow_copy=allow_copy,
-                allow_modify=allow_modify,
-                allow_annotate=False,
-            ),
-            lambda path: self.done("Encrypted PDF saved", path),
-            "Encrypting PDF")
+                source, output, password, owner_password=owner or None,
+                allow_print=allow_print, allow_copy=allow_copy,
+                allow_modify=allow_modify, allow_annotate=False),
+            lambda path: self.done("Encrypted PDF saved", path), "Encrypting PDF")
 
     def bookmarks_editor_ui(self):
-        source = self.choose_pdf("Select PDF to edit bookmarks")
+        source = self.require_pdf("Select PDF to edit bookmarks")
         if not source:
             return
         try:
@@ -211,8 +193,7 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
         current = "\n".join(f"{lvl}|{title}|{page}" for lvl, title, page in toc) if toc else "1|Chapter 1|1"
         text, ok = QInputDialog.getMultiLineText(
             self, "Bookmarks / outline editor",
-            "One bookmark per line: level|title|page\nExample:\n1|Introduction|1\n2|Overview|3",
-            current)
+            "One bookmark per line: level|title|page\nExample:\n1|Introduction|1\n2|Overview|3", current)
         if not ok:
             return
         entries = []
@@ -230,11 +211,10 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
         if not output:
             return
         self.run_job(lambda: set_outline(source, output, entries),
-                     lambda path: self.done("Bookmarks saved", path),
-                     "Writing outline")
+                     lambda path: self.done("Bookmarks saved", path), "Writing outline")
 
     def extract_tables_ui(self):
-        source = self.choose_pdf("Select PDF for table extraction")
+        source = self.require_pdf("Select PDF for table extraction")
         if not source:
             return
         path = QFileDialog.getSaveFileName(self, "Save tables as CSV", "", "CSV (*.csv)")[0]
@@ -243,12 +223,11 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
         if not path.lower().endswith(".csv"):
             path += ".csv"
         self.run_job(lambda: extract_tables_to_csv(source, path),
-                     lambda r: self.done(
-                         f"Tables: {r['tables_found']}, rows: {r['rows_written']}", r["output"]),
+                     lambda r: self.done(f"Tables: {r['tables_found']}, rows: {r['rows_written']}", r["output"]),
                      "Extracting tables")
 
     def stamp_image_ui(self):
-        source = self.choose_pdf("Select PDF to stamp")
+        source = self.require_pdf("Select PDF to stamp")
         if not source:
             return
         image = QFileDialog.getOpenFileName(
@@ -262,11 +241,10 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
         if not output:
             return
         self.run_job(lambda: apply_image_stamp(source, output, image, page=1, every_page=every),
-                     lambda path: self.done("Stamp applied", path),
-                     "Applying stamp")
+                     lambda path: self.done("Stamp applied", path), "Applying stamp")
 
     def fill_forms_bulk_ui(self):
-        template = self.choose_pdf("Select fillable PDF template")
+        template = self.require_pdf("Select fillable PDF template")
         if not template:
             return
         data = QFileDialog.getOpenFileName(
@@ -281,17 +259,13 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
                      "Filling forms from data")
 
     def action_chain_ui(self):
-        source = self.choose_pdf("Select PDF for action chain")
+        source = self.require_pdf("Select PDF for action chain")
         if not source:
             return
         recipe, ok = QInputDialog.getItem(
             self, "Action chain", "Recipe:",
-            [
-                "Compress → Clean for email",
-                "Watermark Confidential → Clean for email",
-                "Compress → Watermark Draft → Clean for email",
-                "Safe share pack",
-            ], 0, False)
+            ["Compress → Clean for email", "Watermark Confidential → Clean for email",
+             "Compress → Watermark Draft → Clean for email", "Safe share pack"], 0, False)
         if not ok:
             return
         output = self.save_pdf("Save chain output")
@@ -310,7 +284,7 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
                      "Running action chain")
 
     def keep_pages_ui(self):
-        source = self.choose_pdf("Select PDF")
+        source = self.require_pdf("Select PDF")
         if not source:
             return
         dialog = PagePickerDialog(source, self, title="Keep selected pages", mode="keep")
@@ -328,7 +302,7 @@ QStatusBar{background:#0f1622;color:#9aa8bc;border-top:1px solid #243247}
                      "Building PDF from selected pages")
 
     def drop_pages_ui(self):
-        source = self.choose_pdf("Select PDF")
+        source = self.require_pdf("Select PDF")
         if not source:
             return
         dialog = PagePickerDialog(source, self, title="Drop selected pages", mode="drop")
