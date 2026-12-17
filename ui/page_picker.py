@@ -1,121 +1,180 @@
-"""Checkbox page picker with thumbnails for split/delete/extract workflows."""
+"""iLovePDF-style page grid: large thumbnails, checkmarks, rows of 4."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QImage, QPixmap, QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
+    QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.pdf_engine import PDFEngine
 
 
-class PagePickerDialog(QDialog):
-    """Show every page with a checkbox. Returns 1-based page numbers."""
+class PageCard(QFrame):
+    toggled = Signal(int, bool)
 
+    def __init__(self, page_index: int, parent=None):
+        super().__init__(parent)
+        self.page_index = page_index
+        self.setObjectName("PageCard")
+        self.setStyleSheet(
+            "QFrame#PageCard{background:#fff;border:2px solid #d5deea;border-radius:12px;}"
+            "QFrame#PageCard[selected='true']{border:2px solid #2f6fed;background:#f3f7ff;}"
+        )
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumSize(160, 220)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 8)
+        layout.setSpacing(6)
+        top = QHBoxLayout()
+        self.check = QCheckBox()
+        self.check.setChecked(True)
+        self.check.stateChanged.connect(self._on_check)
+        top.addWidget(self.check)
+        top.addStretch()
+        layout.addLayout(top)
+        self.thumb = QLabel()
+        self.thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.thumb.setMinimumHeight(160)
+        self.thumb.setStyleSheet("background:#eef2f7;border-radius:8px;border:1px solid #c9d6e8;")
+        layout.addWidget(self.thumb, 1)
+        num = QLabel(str(page_index + 1))
+        num.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        font = QFont()
+        font.setPointSize(11)
+        font.setBold(True)
+        num.setFont(font)
+        num.setStyleSheet("color:#334155;")
+        layout.addWidget(num)
+        self._set_selected(True)
+
+    def set_thumbnail(self, png_bytes: bytes):
+        image = QImage.fromData(png_bytes)
+        if image.isNull():
+            self.thumb.setText(f"Page {self.page_index + 1}")
+            return
+        pix = QPixmap.fromImage(image)
+        self.thumb.setPixmap(
+            pix.scaled(140, 180, Qt.AspectRatioMode.KeepAspectRatio,
+                       Qt.TransformationMode.SmoothTransformation)
+        )
+
+    def is_selected(self) -> bool:
+        return self.check.isChecked()
+
+    def set_selected(self, value: bool):
+        self.check.setChecked(value)
+
+    def _on_check(self, state):
+        selected = state == Qt.CheckState.Checked.value or state == 2
+        self._set_selected(selected)
+        self.toggled.emit(self.page_index, selected)
+
+    def _set_selected(self, selected: bool):
+        self.setProperty("selected", "true" if selected else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.check.setChecked(not self.check.isChecked())
+        super().mousePressEvent(event)
+
+
+class PagePickerDialog(QDialog):
     def __init__(self, source, parent=None, title="Select pages", mode="keep"):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(720, 560)
-        self.setMinimumSize(520, 400)
+        self.resize(900, 640)
+        self.setMinimumSize(640, 480)
         self.source = Path(source)
         self.mode = mode
-        self._checks = []
+        self.cards = []
 
-        layout = QVBoxLayout(self)
+        root = QVBoxLayout(self)
         hint = QLabel(
-            "Tick the pages to keep." if mode == "keep"
-            else "Tick the pages to remove from the saved copy."
+            "Click a page (or its checkbox) to select it. Selected pages show a blue border."
+            if mode == "keep"
+            else "Click pages you want to REMOVE from the saved copy."
         )
         hint.setWordWrap(True)
-        layout.addWidget(hint)
+        hint.setStyleSheet("color:#44556c;padding:4px;")
+        root.addWidget(hint)
 
-        toolbar = QHBoxLayout()
-        select_all = QPushButton("Select all")
-        select_none = QPushButton("Select none")
-        invert = QPushButton("Invert")
-        select_all.clicked.connect(lambda: self._set_all(True))
-        select_none.clicked.connect(lambda: self._set_all(False))
-        invert.clicked.connect(self._invert)
-        toolbar.addWidget(select_all)
-        toolbar.addWidget(select_none)
-        toolbar.addWidget(invert)
-        toolbar.addStretch()
-        layout.addLayout(toolbar)
+        bar = QHBoxLayout()
+        for label, slot in [
+            ("Select all", lambda: self._set_all(True)),
+            ("Select none", lambda: self._set_all(False)),
+            ("Invert", self._invert),
+        ]:
+            b = QPushButton(label)
+            b.clicked.connect(slot)
+            bar.addWidget(b)
+        bar.addStretch()
+        self.count_label = QLabel()
+        bar.addWidget(self.count_label)
+        root.addLayout(bar)
 
-        self.list = QListWidget()
-        self.list.setIconSize(QSize(90, 120))
-        self.list.setSpacing(6)
-        layout.addWidget(self.list, 1)
-
-        self.preview = QLabel("Select a page to preview")
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumHeight(220)
-        self.preview.setStyleSheet("background:#e9eef5;border:1px solid #dce5ef;border-radius:10px;")
-        layout.addWidget(self.preview)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet(
+            "QScrollArea{border:1px solid #b7c6d9;border-radius:10px;background:#f4f7fb;}"
+            "QScrollBar:vertical{width:14px;background:#d8e0eb;border:1px solid #9aadc6;border-radius:6px;}"
+            "QScrollBar::handle:vertical{background:#5b7aa3;min-height:36px;border-radius:5px;}"
+        )
+        holder = QWidget()
+        self.grid = QGridLayout(holder)
+        self.grid.setContentsMargins(16, 16, 16, 16)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(14)
+        scroll.setWidget(holder)
+        root.addWidget(scroll, 1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok.setText("Continue with selected pages")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-
-        self.list.currentRowChanged.connect(self._show_preview)
+        root.addWidget(buttons)
         self._populate()
 
     def _populate(self):
         count = PDFEngine.page_count(self.source)
+        cols = 4
+        default_selected = self.mode == "keep"
         for index in range(count):
-            row = QWidget()
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(4, 2, 4, 2)
-            check = QCheckBox(f"Page {index + 1}")
-            check.setChecked(self.mode == "keep")
-            self._checks.append(check)
-            row_layout.addWidget(check)
-            row_layout.addStretch()
-            item = QListWidgetItem()
-            item.setSizeHint(row.sizeHint())
-            item.setData(Qt.ItemDataRole.UserRole, index)
-            self.list.addItem(item)
-            self.list.setItemWidget(item, row)
+            card = PageCard(index)
+            card.set_selected(default_selected)
+            card.toggled.connect(lambda *_: self._refresh_count())
+            row, col = divmod(index, cols)
+            self.grid.addWidget(card, row, col)
+            self.cards.append(card)
             try:
-                png = PDFEngine.render_page(self.source, index, zoom=0.35)
-                image = QImage.fromData(png)
-                if not image.isNull():
-                    item.setIcon(QPixmap.fromImage(image))
+                png = PDFEngine.render_page(self.source, index, zoom=0.55)
+                card.set_thumbnail(png)
             except Exception:
                 pass
-        if count:
-            self.list.setCurrentRow(0)
+        self._refresh_count()
 
     def _set_all(self, value: bool):
-        for check in self._checks:
-            check.setChecked(value)
+        for card in self.cards:
+            card.set_selected(value)
+        self._refresh_count()
 
     def _invert(self):
-        for check in self._checks:
-            check.setChecked(not check.isChecked())
+        for card in self.cards:
+            card.set_selected(not card.is_selected())
+        self._refresh_count()
 
-    def _show_preview(self, row: int):
-        if row < 0:
-            return
-        try:
-            png = PDFEngine.render_page(self.source, row, zoom=1.1)
-            image = QImage.fromData(png)
-            if image.isNull():
-                return
-            pix = QPixmap.fromImage(image)
-            self.preview.setPixmap(
-                pix.scaled(self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio,
-                           Qt.TransformationMode.SmoothTransformation)
-            )
-        except Exception as exc:
-            self.preview.setText(str(exc))
+    def _refresh_count(self):
+        n = sum(1 for c in self.cards if c.is_selected())
+        self.count_label.setText(f"{n} of {len(self.cards)} page(s) selected")
 
     def selected_pages_1based(self):
-        return [index + 1 for index, check in enumerate(self._checks) if check.isChecked()]
+        return [c.page_index + 1 for c in self.cards if c.is_selected()]
