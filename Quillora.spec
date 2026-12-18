@@ -14,7 +14,26 @@ docx = collect_all("docx")
 vendor_data = [(str(Path("vendor")), "vendor")] if Path("vendor").is_dir() else []
 datas = pyside[0] + fitz[0] + tess[0] + icons[0] + markdown[0] + pyhanko[0] + certvalidator[0] + docx[0] + [("assets", "assets"), ("docs", "docs")] + vendor_data
 binaries = pyside[1] + fitz[1] + tess[1] + icons[1] + markdown[1] + pyhanko[1] + certvalidator[1] + docx[1]
-hiddenimports = pyside[2] + fitz[2] + tess[2] + icons[2] + markdown[2] + pyhanko[2] + certvalidator[2] + docx[2]
+hiddenimports = (
+    pyside[2] + fitz[2] + tess[2] + icons[2] + markdown[2] + pyhanko[2] + certvalidator[2] + docx[2]
+    + [
+        "ui",
+        "ui.main_window",
+        "ui.feature_actions",
+        "ui.page_picker",
+        "ui.redact_canvas",
+        "ui.native_dialogs",
+        "ui.compress_compare",
+        "ui.print_helper",
+        "ui.scan_helper",
+        "core.feature_pack",
+        "core.feature_redaction",
+        "core.feature_share",
+        "core.feature_extras",
+        "core.app_settings",
+        "core.font_manager",
+    ]
+)
 
 a = Analysis(["main.py"], pathex=[], binaries=binaries, datas=datas,
              hiddenimports=hiddenimports, hookspath=[], hooksconfig={},
