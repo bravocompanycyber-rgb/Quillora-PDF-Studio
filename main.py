@@ -31,9 +31,8 @@ def main():
             return 1
 
     from ui.main_window import MainWindow
-    # Use Qt-managed file dialogs instead of Windows shell dialogs to avoid
-    # adding opened documents to the operating-system Recent Items list.
-    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
+    # Prefer native OS file dialogs (Windows Explorer Quick Access / This PC).
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, False)
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
